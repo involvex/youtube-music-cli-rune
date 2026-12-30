@@ -1,0 +1,13 @@
+{
+  "version": "0.3.20",
+  "description": "YouTube Music CLI with a Rune desktop UI",
+  "homepage": "https://github.com/involvex/youtube-music-cli",
+  "license": "MIT",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/involvex/youtube-music-cli/releases/download/v0.3.20/ymc-windows-x64.zip"
+    }
+  },
+  "bin": "ymc.exe",
+  "depends": ["mpv", "yt-dlp"]
+}

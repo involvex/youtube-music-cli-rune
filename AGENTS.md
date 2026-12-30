@@ -1,0 +1,63 @@
+# AGENTS.md
+
+## Commands
+
+- `cargo test --workspace`
+- `cargo run -p ymc -- search "query"`
+- `cargo run -p ymc -- play <video-id>`
+- `cargo run -p ymc -- login --cookies-from-browser chrome`
+- `cargo run -p ymc -- config doctor --fix`
+- `rune check --pins-only`
+- `rune doctor`
+- `rune dev`
+- `rune bundle --package ymc --bin ymc --format win-zip`
+
+## Layout
+
+- `src/main.rs` — `ymc` binary: headless CLI first, otherwise Rune GUI
+- `src/cli.rs` — clap subcommands
+- `crates/app` — Rune UI only (`view.rs` is hot-patchable)
+- `crates/ymc-core` — pure types, shuffle/seek/parse/queue
+- `crates/store` — `~/.youtube-music-cli` JSON compatible with the TypeScript app
+- `crates/ytmusic` — Innertube + yt-dlp `MusicApi`
+- `crates/player` — detached mpv IPC
+- `crates/web-server` — axum + WebSocket companion
+- `crates/plugins` — Boa spike and plugin listing
+
+## Conventions
+
+- Keep UI in `crates/app`; playback/network stay in sibling crates
+- Share config with the TypeScript app; tolerate unknown JSON fields
+- Cookie auth only (`credentials.json`); no TV OAuth
+- Stream URLs come from mpv/yt-dlp, not Innertube deciphering
+- Background GUI work uses `Latest` + `AppSpec::poll`
+
+## Gotchas
+
+- `rune doctor` warns that stock `dx` 0.7.10 falls back to watch-and-restart on Windows
+- mpv is resolved from `config.json` `mpvPath`, then PATH, Scoop apps named `mpv*` (including `mpv-git`) under `$SCOOP` or `%USERPROFILE%\scoop`, `where.exe`, and WinGet Links; `ymc doctor` prints the resolved path
+- Shared JSON timestamps must be ISO-8601 (`2026-07-26T03:52:45.931Z`); `ymc config doctor --fix` rewrites leftover Unix-second strings
+- Detached mpv uses Windows named pipes `\\.\pipe\mpvsocket-{pid}-{session}`
+- Headless `pause`/`skip` reattach via `player-state.json` `ipcPath`
+- GUI view reads cached `State`; album art, history, and downloads refresh in `poll`, not in `view`
+- Sleep timer persists in `sleep.json`; player poll pauses when it expires
+- Plugin filesystem APIs are sandboxed to `plugins/<id>/data`; React plugin views are unsupported
+- Chat reads nested `config.json` `llm.apiKey` / `llm.endpoint` from the TypeScript app
+
+## Current work
+
+Phases 0–9 of the Rust + Rune port are in tree at 0.3.20. GUI + headless CLI share `~/.youtube-music-cli`. Home is a dashboard (trending, recently played, favorites); the player bar stays on every view. Own repo: `involvex/youtube-music-cli-rune`. See root README.
+
+## Learned preferences
+
+- User runs ADB/device commands themselves
+- Do not commit unless asked
+- Do not launch mpv playback smokes from the agent
+- mpv is installed via Scoop as the `mpv-git` package (`~\scoop\apps\mpv-git\current\mpv.exe`)
+
+## Learned workspace facts
+
+- Spec/oracle: `D:\repos\involvex\youtube-music-cli` (0.3.20)
+- Config dir on Windows: `%USERPROFILE%\.youtube-music-cli`
+- Rune pin: `anomalyco/rune` rev `9f71d74bd2dd36fa965c77f3b776a83069e5f039`
+- Rust port lives in its own repo; TS app stays in `involvex/youtube-music-cli`

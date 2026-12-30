@@ -1,0 +1,27 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - run: cargo test --workspace
+      - run: cargo install rune-cli --git https://github.com/anomalyco/rune --rev 9f71d74bd2dd36fa965c77f3b776a83069e5f039 --locked
+      - run: rune check --pins-only
+      - run: rune check
+      - run: rune doctor
+
+  test-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - run: sudo apt-get update && sudo apt-get install -y mpv yt-dlp libasound2-dev pkg-config
+      - run: cargo test --workspace
+      - run: cargo install rune-cli --git https://github.com/anomalyco/rune --rev 9f71d74bd2dd36fa965c77f3b776a83069e5f039 --locked
+      - run: rune check --pins-only

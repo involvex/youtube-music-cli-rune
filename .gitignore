@@ -1,0 +1,6 @@
+/target
+/.idea
+*.iml
+.DS_Store
+/web/node_modules
+/web/dist

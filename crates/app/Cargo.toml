@@ -1,0 +1,25 @@
+[package]
+name = "app"
+version = "0.3.20"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "youtube_music_cli_rune"
+crate-type = ["rlib"]
+
+[features]
+hot = ["rune/hot"]
+
+[dependencies]
+rune = { workspace = true }
+rune-kit = { workspace = true }
+rune-theme-opencode = { workspace = true }
+serde_json = { workspace = true }
+ymc-core = { workspace = true }
+store = { workspace = true }
+ytmusic = { workspace = true }
+player = { workspace = true }
+plugins = { path = "../plugins" }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }

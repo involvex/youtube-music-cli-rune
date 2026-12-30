@@ -1,0 +1,10 @@
+PackageIdentifier: involvex.youtube-music-cli-rune
+PackageVersion: 0.3.20
+PackageName: youtube-music-cli-rune
+Publisher: involvex
+License: MIT
+ShortDescription: YouTube Music CLI with a Rune desktop UI
+Installers:
+  - Architecture: x64
+    InstallerType: zip
+    InstallerUrl: https://github.com/involvex/youtube-music-cli/releases/download/v0.3.20/ymc-windows-x64.zip

@@ -1,0 +1,60 @@
+{
+  "theme": "matrix",
+  "volume": 35,
+  "keybindings": {},
+  "playlists": [
+    {
+      "playlistId": "1771417436441",
+      "name": "Mix",
+      "tracks": [
+        {
+          "videoId": "mdB3Oyd5HtU",
+          "title": "3OH!3 - DON'T TRUST ME",
+          "artists": [
+            {
+              "artistId": "",
+              "name": "photofinishrecords"
+            }
+          ],
+          "duration": 220
+        }
+      ]
+    }
+  ],
+  "history": [],
+  "searchHistory": [],
+  "repeat": "off",
+  "shuffle": false,
+  "streamQuality": "high",
+  "audioNormalization": false,
+  "notifications": false,
+  "discordRichPresence": true,
+  "downloadsEnabled": true,
+  "downloadDirectory": "downloads",
+  "downloadFormat": "mp3",
+  "preferLocalPlayback": true,
+  "showNetworkStatus": true,
+  "showAlbumArt": true,
+  "smartPlaylistsRefreshOnLaunch": false,
+  "subtitlesEnabled": false,
+  "webServer": {
+    "enabled": false,
+    "host": "0.0.0.0",
+    "port": 8080,
+    "enableCors": true,
+    "allowedOrigins": ["*"],
+    "auth": { "enabled": false }
+  },
+  "gaplessPlayback": true,
+  "crossfadeDuration": 0,
+  "volumeFadeDuration": 0,
+  "equalizerPreset": "vocal",
+  "maxHistoryEntries": 0,
+  "cacheTtlMinutes": 5,
+  "cacheMaxEntries": 100,
+  "llmEnabled": true,
+  "pluginStates": {
+    "adblock": { "enabled": true },
+    "discord-rpc": { "enabled": true }
+  }
+}
