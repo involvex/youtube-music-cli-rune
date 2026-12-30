@@ -1,0 +1,22 @@
+# ROADMAP
+
+GUI parity and polish for the Rust + Rune port. Playback, shared timestamps, Home, and the persistent player bar already ship.
+
+## Now
+
+## Next
+
+## Later
+
+- [ ] Share the Windows zip and Scoop/WinGet manifests once a release is published.
+
+## Done
+
+- [x] GUI polish: richer track rows (thumb, duration, favorite, queue actions), single-seek player bar, collapsible sidebar and queue pane, paged lists, real History and Downloads rows, search filters, empty/loading states.
+- [x] Full Settings menu matching the CLI: playback, downloads, account and AI, mpv/proxy, backups, doctor, logs, and plugins, persisted through `config.json`.
+- [x] Proper app and tray icon reused from the TypeScript artwork, wired into the window, tray, `rune bundle`, Scoop, and WinGet.
+- [x] Full Stats overview: totals, listening time, top tracks and artists, range filters, share, export, and recap.
+- [x] Radio browsing like the CLI: built-in and live catalogs, Radio Browser search, YouTube radio, suggestions, discover, and recent stations.
+- [x] mpv launch via Scoop `mpv-git` and shared JSON ISO-8601 timestamps.
+- [x] Home dashboard (trending, recently played, favorites) and player bar on every view.
+- [x] Own repo `involvex/youtube-music-cli-rune`.

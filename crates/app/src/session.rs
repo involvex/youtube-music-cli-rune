@@ -1,9 +1,14 @@
 use player::{PlayerSession, SessionSnapshot};
 use rune::{Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
+use std::io::Write;
+use std::path::Path;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Mutex, OnceLock};
 use store::{ConfigStore, FavoritesStore, HistoryStore};
 use ymc_core::types::Track;
+
+const APP_ICON_PNG: &[u8] = include_bytes!("../../../assets/icon-256.png");
+const TRAY_ICON_PNG: &[u8] = include_bytes!("../../../assets/icon-32.png");
 
 fn cell() -> &'static Mutex<Option<PlayerSession>> {
     static CELL: OnceLock<Mutex<Option<PlayerSession>>> = OnceLock::new();
@@ -34,6 +39,26 @@ fn tray_handle() -> &'static Mutex<Option<Tray>> {
     CELL.get_or_init(|| Mutex::new(None))
 }
 
+fn tray_menu(playing: bool) -> Vec<TrayItem> {
+    vec![
+        TrayItem::action("play_pause", if playing { "Pause" } else { "Play" }),
+        TrayItem::action("next", "Next"),
+        TrayItem::action("previous", "Previous"),
+        TrayItem::Separator,
+        TrayItem::action("quit", "Quit"),
+    ]
+}
+
+fn tray_icon() -> TrayIcon {
+    TrayIcon::from_png(TRAY_ICON_PNG).unwrap_or_else(|_| {
+        TrayIcon::rgba(16, 16, vec![220u8, 40, 40, 255].repeat(16 * 16))
+    })
+}
+
+pub fn apply_window_icon() {
+    let _ = rune::set_app_icon(APP_ICON_PNG.to_vec());
+}
+
 pub fn start_desktop() {
     player::start_desktop_integration();
     if tray_handle().lock().expect("tray").is_some() {
@@ -42,16 +67,13 @@ pub fn start_desktop() {
     let (tx, rx) = mpsc::channel();
     *tray_tx().lock().expect("tray tx") = Some(tx.clone());
     *tray_rx().lock().expect("tray rx") = Some(rx);
-    let rgba = vec![220u8, 40, 40, 255].repeat(16 * 16);
-    let spec = TraySpec::new("com.involvex.youtube_music_cli_rune", "YouTube Music", TrayIcon::rgba(16, 16, rgba))
-        .tooltip("YouTube Music")
-        .menu(vec![
-            TrayItem::action("play_pause", "Play / Pause"),
-            TrayItem::action("next", "Next"),
-            TrayItem::action("previous", "Previous"),
-            TrayItem::Separator,
-            TrayItem::action("quit", "Quit"),
-        ]);
+    let spec = TraySpec::new(
+        "com.involvex.youtube_music_cli_rune",
+        "YouTube Music",
+        tray_icon(),
+    )
+    .tooltip("YouTube Music")
+    .menu(tray_menu(false));
     if let Ok(tray) = Tray::new(spec, move |event| {
         let action = match event {
             TrayEvent::Menu(id) => id,
@@ -61,6 +83,16 @@ pub fn start_desktop() {
         let _ = tx.send(action);
     }) {
         *tray_handle().lock().expect("tray") = Some(tray);
+    }
+}
+
+pub fn sync_tray(current: Option<&Track>, playing: bool) {
+    let tooltip = current
+        .map(|t| format!("{} — {}", t.title, t.artist_names()))
+        .unwrap_or_else(|| "YouTube Music".into());
+    if let Some(tray) = tray_handle().lock().expect("tray").as_ref() {
+        tray.set_tooltip(tooltip);
+        tray.set_menu(tray_menu(playing));
     }
 }
 
@@ -92,6 +124,16 @@ pub fn play_url(url: &str, title: &str) {
 pub fn play_tracks(tracks: Vec<Track>, start: usize) {
     ensure_player(70.0);
     let _ = with_player(|p| p.play_tracks(tracks, start));
+    record_play();
+}
+
+pub fn play_at(index: usize) {
+    ensure_player(70.0);
+    let _ = with_player(|p| p.play_at(index));
+    record_play();
+}
+
+fn record_play() {
     if let Some(track) = with_player(|p| p.snapshot().current).flatten() {
         let _ = HistoryStore::open().push(track.clone(), 500);
         let extra = ConfigStore::open()
@@ -130,6 +172,69 @@ pub fn cycle_repeat() {
     let _ = with_player(|p| p.cycle_repeat());
 }
 
+pub fn reload_config() {
+    let _ = with_player(|p| p.reload_config());
+}
+
+pub fn add_to_queue(track: Track) {
+    ensure_player(70.0);
+    let _ = with_player(|p| p.add_to_queue(track));
+}
+
+pub fn insert_next(track: Track) {
+    ensure_player(70.0);
+    let _ = with_player(|p| p.insert_next(track));
+}
+
+pub fn remove_from_queue(index: usize) {
+    let _ = with_player(|p| p.remove_from_queue(index));
+}
+
+pub fn clear_queue() {
+    let _ = with_player(|p| p.clear_queue());
+}
+
 pub fn toggle_favorite(track: &Track) -> bool {
     FavoritesStore::open().toggle(track).unwrap_or(false)
+}
+
+pub fn copy_text(text: &str) -> bool {
+    let mut child = if cfg!(windows) {
+        std::process::Command::new("clip")
+    } else if cfg!(target_os = "macos") {
+        std::process::Command::new("pbcopy")
+    } else {
+        std::process::Command::new("xclip")
+    };
+    let Ok(mut spawned) = child.stdin(std::process::Stdio::piped()).spawn() else {
+        return false;
+    };
+    if let Some(mut stdin) = spawned.stdin.take() {
+        if stdin.write_all(text.as_bytes()).is_err() {
+            return false;
+        }
+    }
+    spawned.wait().map(|s| s.success()).unwrap_or(false)
+}
+
+pub fn open_path(path: &Path) {
+    if cfg!(windows) {
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", "", &path.to_string_lossy()])
+            .spawn();
+    } else if cfg!(target_os = "macos") {
+        let _ = std::process::Command::new("open").arg(path).spawn();
+    } else {
+        let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+    }
+}
+
+pub fn open_folder_for(path: &str) {
+    let path = Path::new(path);
+    let folder = if path.is_dir() {
+        path
+    } else {
+        path.parent().unwrap_or(path)
+    };
+    open_path(folder);
 }

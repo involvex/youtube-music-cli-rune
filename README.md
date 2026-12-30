@@ -23,6 +23,8 @@ rune dev
 
 No subcommand launches the GUI.
 
+GUI work is tracked in [ROADMAP.md](ROADMAP.md).
+
 ## Login
 
 Cookie auth only:
