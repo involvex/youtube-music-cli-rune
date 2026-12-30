@@ -14,3 +14,4 @@ Installers:
       - RelativeFilePath: ymc.exe
         PortableCommandAlias: ymc
     InstallerUrl: https://github.com/involvex/youtube-music-cli-rune/releases/download/v0.3.20/ymc-windows-x64.zip
+    InstallerSha256: ffa641a3d6cf8066dd07ca2e2e1045287aeaf30362d10b50f34425749e0ff025

@@ -5,7 +5,8 @@
   "license": "MIT",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/involvex/youtube-music-cli-rune/releases/download/v0.3.20/ymc-windows-x64.zip"
+      "url": "https://github.com/involvex/youtube-music-cli-rune/releases/download/v0.3.20/ymc-windows-x64.zip",
+      "hash": "ffa641a3d6cf8066dd07ca2e2e1045287aeaf30362d10b50f34425749e0ff025"
     }
   },
   "bin": "ymc.exe",
