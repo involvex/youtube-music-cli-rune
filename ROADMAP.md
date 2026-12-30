@@ -20,3 +20,4 @@ GUI parity and polish for the Rust + Rune port. Playback, shared timestamps, Hom
 - [x] mpv launch via Scoop `mpv-git` and shared JSON ISO-8601 timestamps.
 - [x] Home dashboard (trending, recently played, favorites) and player bar on every view.
 - [x] Own repo `involvex/youtube-music-cli-rune`.
+- [x] Tag-triggered GitHub release workflow (`.github/workflows/release.yml`) publishing `ymc-windows-x64.zip` + `SHA256SUMS.txt` on `v*.*.*` tags.

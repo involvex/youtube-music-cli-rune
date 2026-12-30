@@ -49,3 +49,14 @@ rune bundle --package ymc --bin ymc --format win-zip
 ```
 
 Scoop and WinGet manifests live in `packaging/` at version 0.3.20. `mpv` and `yt-dlp` remain runtime dependencies.
+
+## Releasing
+
+Bump `version` in `Cargo.toml` (and every crate's `Cargo.toml` plus the `packaging/` manifests) to match, then push a version tag:
+
+```bash
+git tag -a v0.3.20 -m "v0.3.20"
+git push origin v0.3.20
+```
+
+`.github/workflows/release.yml` runs on the tag: it verifies the tag matches `Cargo.toml`, tests, bundles with `rune bundle --format win-zip`, repacks the exe flat as `ymc-windows-x64.zip` (the asset name the Scoop/WinGet manifests point at) with `SHA256SUMS.txt`, and creates the GitHub release.

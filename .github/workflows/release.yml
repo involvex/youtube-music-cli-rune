@@ -1,0 +1,87 @@
+name: release
+
+# Push a version tag (Cargo.toml version, e.g. v0.3.20) and this workflow
+# tests, bundles the Windows zip, and creates the GitHub release.
+on:
+  push:
+    tags:
+      - "v*.*.*"
+      - "*.*.*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-windows:
+    name: Release (Windows)
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+
+      - name: Verify tag matches Cargo version
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}" -replace '^v', ''
+          $cargo = Get-Content Cargo.toml -Raw
+          if ($cargo -notmatch '(?m)^version = "([^"]+)"') { throw "no version found in Cargo.toml" }
+          $version = $Matches[1]
+          if ($tag -ne $version) {
+            throw "tag $tag does not match Cargo.toml version $version - bump the version (and the packaging/ manifests) before tagging"
+          }
+          Write-Host "Tag $tag matches Cargo version $version"
+
+      - name: Test
+        run: cargo test --workspace
+
+      - name: Install Rune CLI (pinned, same rev as CI)
+        run: cargo install rune-cli --git https://github.com/anomalyco/rune --rev 9f71d74bd2dd36fa965c77f3b776a83069e5f039 --locked
+
+      - name: Check Rune pins
+        run: rune check --pins-only
+
+      - name: Bundle Windows zip
+        run: rune bundle --package ymc --bin ymc --format win-zip
+
+      - name: Prepare release asset
+        shell: pwsh
+        run: |
+          # rune bundle emits target/bundle/ymc-windows-x86_64.zip with ymc.exe
+          # nested in a folder. Repack flat as ymc-windows-x64.zip, the asset
+          # name the Scoop/WinGet manifests in packaging/ already point at.
+          $bundle = "target/bundle/ymc-windows-x86_64.zip"
+          if (-not (Test-Path $bundle)) { throw "bundle not found: $bundle" }
+          $stage = Join-Path $PWD "release-stage"
+          Expand-Archive $bundle -DestinationPath $stage -Force
+          $exe = Get-ChildItem $stage -Recurse -Filter ymc.exe | Select-Object -First 1
+          if (-not $exe) { throw "ymc.exe not found in bundle" }
+          Compress-Archive -Path $exe.FullName -DestinationPath "ymc-windows-x64.zip" -Force
+          $hash = (Get-FileHash "ymc-windows-x64.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  ymc-windows-x64.zip" | Set-Content -Encoding ascii SHA256SUMS.txt
+          Get-ChildItem ymc-windows-x64.zip, SHA256SUMS.txt | Select-Object Name, Length
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v3
+        with:
+          name: ${{ github.ref_name }}
+          generate_release_notes: true
+          body: |
+            ## YouTube Music CLI (Rune) ${{ github.ref_name }}
+
+            Windows build: download `ymc-windows-x64.zip`, extract `ymc.exe`, and run it
+            (no subcommand launches the GUI). Requires `mpv` and `yt-dlp` on PATH, or set
+            `mpvPath` in `config.json`.
+
+            Verify the download against `SHA256SUMS.txt`. Scoop and WinGet manifests for
+            this version live in `packaging/` in this repo.
+          files: |
+            ymc-windows-x64.zip
+            SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

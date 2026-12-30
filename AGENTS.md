@@ -11,6 +11,7 @@
 - `rune doctor`
 - `rune dev`
 - `rune bundle --package ymc --bin ymc --format win-zip`
+- `git tag -a v0.3.20 -m "v0.3.20" && git push origin v0.3.20` — tag push triggers `.github/workflows/release.yml` (tests, bundles `ymc-windows-x64.zip` + `SHA256SUMS.txt`, creates the GitHub release); tag must match `Cargo.toml` version
 - `powershell -File scripts/generate-icons.ps1`
 
 ## Layout
