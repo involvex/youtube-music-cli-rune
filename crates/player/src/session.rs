@@ -117,6 +117,47 @@ impl PlayerSession {
         self.play_tracks(vec![Track::from_id(video_id)], 0)
     }
 
+    pub fn play_at(&self, index: usize) -> Result<(), PlayerError> {
+        {
+            let mut inner = self.inner.lock().expect("player");
+            if inner.queue.is_empty() {
+                return Err(PlayerError::Message("empty queue".into()));
+            }
+            inner.queue_position = index.min(inner.queue.len() - 1);
+            inner.playback_order =
+                resolve_playback_order(inner.shuffle, inner.queue.len(), inner.queue_position);
+        }
+        self.play_current(None)
+    }
+
+    pub fn insert_next(&self, track: Track) {
+        let empty = {
+            let inner = self.inner.lock().expect("player");
+            inner.queue.is_empty()
+        };
+        if empty {
+            let _ = self.play_tracks(vec![track], 0);
+            return;
+        }
+        let mut inner = self.inner.lock().expect("player");
+        let at = (inner.queue_position + 1).min(inner.queue.len());
+        inner.queue.insert(at, track);
+        inner.playback_order =
+            resolve_playback_order(inner.shuffle, inner.queue.len(), inner.queue_position);
+        drop(inner);
+        let _ = self.persist();
+    }
+
+    pub fn reload_config(&self) {
+        if let Ok(store) = store::ConfigStore::open() {
+            let mut inner = self.inner.lock().expect("player");
+            inner.volume = store.config.volume.clamp(0.0, 100.0);
+            inner.shuffle = store.config.shuffle;
+            inner.repeat = store.config.repeat;
+            inner.config = store.config;
+        }
+    }
+
     pub fn play_url(&self, url: &str, title: &str) -> Result<(), PlayerError> {
         let track = Track {
             video_id: title.to_string(),

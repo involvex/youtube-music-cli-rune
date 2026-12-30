@@ -2,3 +2,8 @@
 patch = ["crates/app/src/view.rs", "crates/app/src/ui/**/*.rs"]
 features = []
 bin = "ymc"
+
+[bundle]
+icon = "assets/icon.ico"
+name = "YouTube Music"
+id = "com.involvex.youtube_music_cli_rune"

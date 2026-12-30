@@ -11,6 +11,8 @@
 - `rune doctor`
 - `rune dev`
 - `rune bundle --package ymc --bin ymc --format win-zip`
+- `git tag -a v0.3.20 -m "v0.3.20" && git push origin v0.3.20` — tag push triggers `.github/workflows/release.yml` (tests, bundles `ymc-windows-x64.zip` + `SHA256SUMS.txt`, creates the GitHub release); tag must match `Cargo.toml` version
+- `powershell -File scripts/generate-icons.ps1`
 
 ## Layout
 
@@ -43,10 +45,11 @@
 - Sleep timer persists in `sleep.json`; player poll pauses when it expires
 - Plugin filesystem APIs are sandboxed to `plugins/<id>/data`; React plugin views are unsupported
 - Chat reads nested `config.json` `llm.apiKey` / `llm.endpoint` from the TypeScript app
+- App/tray icons live in `assets/` (`icon.ico`, `icon-*.png`); regenerate with `powershell -File scripts/generate-icons.ps1`. Window icon uses `rune::set_app_icon`; `rune.toml` `[bundle] icon` is `assets/icon.ico`
 
 ## Current work
 
-Phases 0–9 of the Rust + Rune port are in tree at 0.3.20. GUI + headless CLI share `~/.youtube-music-cli`. Home is a dashboard (trending, recently played, favorites); the player bar stays on every view. Own repo: `involvex/youtube-music-cli-rune`. See root README.
+See root `ROADMAP.md`. GUI parity (settings, stats, radio, icon) is implemented; remaining share work is under Later. GUI + headless CLI share `~/.youtube-music-cli`. Own repo: `involvex/youtube-music-cli-rune`.
 
 ## Learned preferences
 
