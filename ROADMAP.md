@@ -23,3 +23,4 @@ GUI parity and polish for the Rust + Rune port. Playback, shared timestamps, Hom
 - [x] Own repo `involvex/youtube-music-cli-rune`.
 - [x] Tag-triggered GitHub release workflow (`.github/workflows/release.yml`) publishing `ymc-windows-x64.zip` + `SHA256SUMS.txt` on `v*.*.*` tags.
 - [x] Headless CLI dispatch skips leading global flags so `ymc --volume 50 play <id>` runs the command; flags-only still opens the GUI.
+- [x] Release helper `scripts/release.ps1` bumps the workspace version, writes CHANGELOG.md, tags, and pushes.

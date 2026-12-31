@@ -113,16 +113,40 @@ and `rune doctor` on Windows, plus tests on Linux.
 
 ## Releasing
 
-Bump `version` in the root `Cargo.toml` **and every crate's `Cargo.toml` plus
-the `packaging/` manifests (including the pinned SHA-256)** so they all match,
-then tag and push:
+The workspace version lives in one place: `[workspace.package] version` in the
+root `Cargo.toml`. Crates use `version.workspace = true`, and
+`ymc --version` reads `CARGO_PKG_VERSION`.
+
+Release from a clean, up-to-date `main` with an explicit `X.Y.Z`:
 
 ```powershell
-git tag -a v0.3.20 -m "v0.3.20"
-git push origin v0.3.20
+powershell -File scripts/release.ps1 -Version 0.3.21
+powershell -File scripts/release.ps1 -Version 0.3.21 -DryRun
 ```
 
-`.github/workflows/release.yml` verifies the tag matches `Cargo.toml`, tests,
-bundles with `rune bundle --format win-zip`, repacks the exe flat as
+The script:
+
+- Requires a clean tree on `main`, a version greater than the current one, and
+  an unused `vX.Y.Z` tag
+- Bumps `[workspace.package]`, Scoop/WinGet version strings and download URLs
+- Inserts a `CHANGELOG.md` section grouped from conventional commits since the
+  previous tag, then opens the changelog in `$env:EDITOR` (or Notepad)
+- Runs `cargo test --workspace` unless `-SkipTests`
+- Commits `chore(release): vX.Y.Z`, creates annotated tag `vX.Y.Z`, pushes the
+  branch, then pushes the tag
+
+Switches: `-DryRun` (print the plan, change nothing), `-SkipTests`,
+`-NoEditor`, `-Yes` (skip the confirm prompt). `-Branch` and `-Remote`
+override the defaults `main` / `origin`.
+
+Scoop/WinGet SHA256 values are **not** updated at tag time: the zip hash only
+exists after CI publishes `SHA256SUMS.txt`. After the GitHub release appears,
+pin that hash in both `packaging/` manifests in a follow-up
+`chore(packaging): pin vX.Y.Z release hashes…` commit.
+
+`.github/workflows/release.yml` verifies the tag matches `[workspace.package]`,
+tests, bundles with `rune bundle --format win-zip`, repacks the exe flat as
 `ymc-windows-x64.zip` with `SHA256SUMS.txt`, and creates the GitHub release.
-Do not create tags/releases from ordinary feature PRs.
+Do not create tags/releases from ordinary feature PRs. If a push fails after
+the release commit and tag already exist, `git push` the branch and tag by
+hand; do not re-run the script.

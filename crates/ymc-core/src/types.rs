@@ -214,4 +214,4 @@ mod tests {
 
 pub const DEFAULT_VOLUME: f32 = 70.0;
 pub const MAX_QUEUE_SIZE: usize = 1000;
-pub const APP_VERSION: &str = "0.3.20";
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
