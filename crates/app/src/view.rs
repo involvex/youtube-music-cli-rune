@@ -2,10 +2,13 @@
 
 use crate::session;
 use crate::{
-    export_stats, generate_recap, login_from_browser, login_from_file, logout, play_playlist,
-    play_station, recompute_stats, run_doctor, save_settings, share_stats, start_chat,
-    start_discover, start_download, start_home, start_radio_search, start_search, start_suggestions,
-    start_youtube_radio, Nav, SearchFilter, State, StatsRange, LIST_PAGE, THEMES, TITLE,
+    LIST_PAGE, Nav, SearchFilter, State, StatsRange, THEMES, TITLE, add_track_to_selected,
+    close_playlist_detail, create_playlist, delete_selected, export_stats, generate_recap,
+    import_playlist_url, login_from_browser, login_from_file, logout, play_selected_playlist,
+    play_station, playlist_origin_label, recompute_stats, refresh_smart_playlists,
+    remove_track_from_selected, rename_selected, run_doctor, save_settings, select_local_playlist,
+    share_stats, start_chat, start_discover, start_download, start_home, start_playlist_detail,
+    start_radio_search, start_search, start_suggestions, start_youtube_radio,
 };
 use rune::{Cx, El, ScrollSpec, Spring, TextStyle, col, el, row, spacer, text};
 use rune_kit::{Button, Kit, Slider, Switch, TextInput};
@@ -17,8 +20,8 @@ use ymc_core::types::{RadioStation, Track};
 const TITLEBAR_H: f32 = 28.0;
 const TOOLBAR_H: f32 = 44.0;
 const SIDEBAR_W: f32 = 200.0;
-const SIDEBAR_COLLAPSED_W: f32 = 52.0;
-const TRANSPORT_H: f32 = 92.0;
+const SIDEBAR_COLLAPSED_W: f32 = 64.0;
+const TRANSPORT_H: f32 = 112.0;
 const RADIUS: f32 = 6.0;
 const SPRING: Spring = Spring::new(0.28, 0.0);
 
@@ -34,14 +37,22 @@ fn titlebar_h() -> f32 {
     }
 }
 
-fn nav_item(k: &Kit, label: &str, key: &str, selected: bool, index: usize, collapsed: bool) -> El {
+fn nav_item(
+    k: &Kit,
+    label: &str,
+    short: &str,
+    key: &str,
+    selected: bool,
+    index: usize,
+    collapsed: bool,
+) -> El {
     let bg = if selected {
         k.c.layer_01
     } else {
         k.c.bg_base.alpha(0.0)
     };
     let shown = if collapsed {
-        label.chars().next().map(|c| c.to_string()).unwrap_or_default()
+        short.to_string()
     } else {
         label.to_string()
     };
@@ -61,13 +72,11 @@ fn nav_item(k: &Kit, label: &str, key: &str, selected: bool, index: usize, colla
                 start_home(s);
             }
         })
-        .child(
-            el().size(8.0, 8.0).radius(4.0).fill(if selected {
-                k.c.bg_accent
-            } else {
-                k.c.border_base
-            }),
-        )
+        .child(el().size(8.0, 8.0).radius(4.0).fill(if selected {
+            k.c.bg_accent
+        } else {
+            k.c.border_base
+        }))
         .child(
             text(shown)
                 .font(if selected { FONT_UI_SEMIBOLD } else { FONT_UI })
@@ -90,6 +99,11 @@ fn tracks_for_prefix(s: &State, prefix: &str) -> Vec<Track> {
         "hist" => s.history_rows.iter().map(|(t, _)| t.clone()).collect(),
         "radioq" => s.radio_tracks.clone(),
         "stats" => s.stats.top_tracks.iter().map(|(t, _)| t.clone()).collect(),
+        "pldetail" => s
+            .selected_playlist
+            .as_ref()
+            .map(|playlist| playlist.tracks.clone())
+            .unwrap_or_default(),
         _ => s.results.clone(),
     }
 }
@@ -103,18 +117,21 @@ fn format_time(seconds: f64) -> String {
 }
 
 fn row_thumb(s: &State, k: &Kit, track: &Track, key: String) -> El {
+    thumb_box(s, k, track, key, 40.0)
+}
+
+fn thumb_box(s: &State, k: &Kit, track: &Track, key: String, size: f32) -> El {
     if let Some(art) = s.row_art.get(&track.video_id) {
-        el().key(key).w(36.0).h(36.0).radius(4.0).pixels(art)
+        el().key(key).w(size).h(size).radius(RADIUS).pixels(art)
     } else if s.art_for.as_deref() == Some(track.video_id.as_str()) {
-        album_thumb(s, k, &key)
+        album_thumb_sized(s, k, &key, size)
     } else {
-        el()
-            .key(key)
-            .w(36.0)
-            .h(36.0)
-            .radius(4.0)
+        el().key(key)
+            .w(size)
+            .h(size)
+            .radius(RADIUS)
             .fill(k.c.layer_01)
-            .center_y()
+            .center()
             .child(
                 text(
                     track
@@ -127,6 +144,25 @@ fn row_thumb(s: &State, k: &Kit, track: &Track, key: String) -> El {
                 .font(FONT_UI_SEMIBOLD)
                 .color(k.c.text_muted),
             )
+    }
+}
+
+fn meta_for(s: &State, prefix: &str, index: usize) -> Option<String> {
+    match prefix {
+        "hist" => s
+            .history_rows
+            .get(index)
+            .map(|(_, played_at)| played_at.clone()),
+        "dl" => s
+            .download_entries
+            .get(index)
+            .map(|entry| entry.downloaded_at.clone()),
+        "stats" => s
+            .stats
+            .top_tracks
+            .get(index)
+            .map(|(_, count)| format!("{count} plays")),
+        _ => None,
     }
 }
 
@@ -148,15 +184,19 @@ fn track_row(s: &State, k: &Kit, track: &Track, index: usize, key_prefix: &'stat
     let next_track = track.clone();
     let radio_id = track.video_id.clone();
     let link = track.watch_url();
+    let full_actions = matches!(key_prefix, "queue" | "pldetail");
+    let removable = key_prefix == "pldetail" && s.selected_is_local;
+    let remove_id = track.video_id.clone();
+    let meta = meta_for(s, key_prefix, index);
     let bg = if active {
         k.c.layer_01
     } else {
         k.c.bg_base.alpha(0.0)
     };
-    row()
+    let mut row_el = row()
         .key(format!("{key_prefix}-{index}"))
         .w_full()
-        .h(48.0)
+        .h(52.0)
         .px(8.0)
         .gap(8.0)
         .center_y()
@@ -185,7 +225,11 @@ fn track_row(s: &State, k: &Kit, track: &Track, index: usize, key_prefix: &'stat
                 )
                 .child(text(artist).font(FONT_UI).color(k.c.text_muted).truncate()),
         )
-        .child(text(duration).font(FONT_UI).color(k.c.text_muted))
+        .child(text(duration).font(FONT_UI).color(k.c.text_muted));
+    if let Some(meta) = meta {
+        row_el = row_el.child(text(meta).font(FONT_UI).color(k.c.text_muted).truncate());
+    }
+    row_el = row_el
         .child(
             Button::new(if favorited { "♥" } else { "♡" })
                 .on_press(move |s: &mut State| {
@@ -200,29 +244,41 @@ fn track_row(s: &State, k: &Kit, track: &Track, index: usize, key_prefix: &'stat
                 .on_press(move |_s: &mut State| session::add_to_queue(queue_track.clone()))
                 .build(k)
                 .key(format!("{key_prefix}-{index}-queue")),
-        )
-        .child(
-            Button::new("Next")
-                .on_press(move |_s: &mut State| session::insert_next(next_track.clone()))
+        );
+    if full_actions {
+        row_el = row_el
+            .child(
+                Button::new("Next")
+                    .on_press(move |_s: &mut State| session::insert_next(next_track.clone()))
+                    .build(k)
+                    .key(format!("{key_prefix}-{index}-next")),
+            )
+            .child(
+                Button::new("Radio")
+                    .on_press(move |s: &mut State| start_youtube_radio(s, radio_id.clone()))
+                    .build(k)
+                    .key(format!("{key_prefix}-{index}-radio")),
+            )
+            .child(
+                Button::new("Link")
+                    .on_press(move |s: &mut State| {
+                        if session::copy_text(&link) {
+                            s.status = "Copied link".into();
+                        }
+                    })
+                    .build(k)
+                    .key(format!("{key_prefix}-{index}-link")),
+            );
+    }
+    if removable {
+        row_el = row_el.child(
+            Button::new("×")
+                .on_press(move |s: &mut State| remove_track_from_selected(s, remove_id.clone()))
                 .build(k)
-                .key(format!("{key_prefix}-{index}-next")),
-        )
-        .child(
-            Button::new("Radio")
-                .on_press(move |s: &mut State| start_youtube_radio(s, radio_id.clone()))
-                .build(k)
-                .key(format!("{key_prefix}-{index}-radio")),
-        )
-        .child(
-            Button::new("Link")
-                .on_press(move |s: &mut State| {
-                    if session::copy_text(&link) {
-                        s.status = "Copied link".into();
-                    }
-                })
-                .build(k)
-                .key(format!("{key_prefix}-{index}-link")),
-        )
+                .key(format!("{key_prefix}-{index}-rm")),
+        );
+    }
+    row_el
 }
 
 fn track_list(s: &State, k: &Kit, tracks: &[Track], prefix: &'static str, empty: &str) -> El {
@@ -232,6 +288,7 @@ fn track_list(s: &State, k: &Kit, tracks: &[Track], prefix: &'static str, empty:
             "hit" => s.search_job.is_pending(),
             "home" => s.home_job.is_pending(),
             "radioq" => s.radio_tracks_job.is_pending(),
+            "pldetail" => s.playlist_job.is_pending(),
             _ => false,
         };
         return list.child(
@@ -249,34 +306,36 @@ fn track_list(s: &State, k: &Kit, tracks: &[Track], prefix: &'static str, empty:
             Button::new(format!("Show more ({})", tracks.len() - shown))
                 .on_press(|s: &mut State| s.list_limit += LIST_PAGE)
                 .build(k)
-                .key("list-more"),
+                .key(format!("{prefix}-list-more")),
         );
     }
     list
 }
 
 fn album_thumb(s: &State, k: &Kit, key: &str) -> El {
+    album_thumb_sized(s, k, key, 40.0)
+}
+
+fn album_thumb_sized(s: &State, k: &Kit, key: &str, size: f32) -> El {
     if let Some(art) = &s.art {
-        el().key(key).w(36.0).h(36.0).radius(4.0).pixels(art)
+        el().key(key).w(size).h(size).radius(RADIUS).pixels(art)
     } else if s.current.is_none() {
         if let Some(icon) = &s.app_icon {
-            el().key(key).w(36.0).h(36.0).radius(4.0).pixels(icon)
+            el().key(key).w(size).h(size).radius(RADIUS).pixels(icon)
         } else {
-            el()
-                .key(key)
-                .w(36.0)
-                .h(36.0)
-                .radius(4.0)
+            el().key(key)
+                .w(size)
+                .h(size)
+                .radius(RADIUS)
                 .pixels_placeholder(k)
         }
     } else {
-        el()
-            .key(key)
-            .w(36.0)
-            .h(36.0)
-            .radius(4.0)
+        el().key(key)
+            .w(size)
+            .h(size)
+            .radius(RADIUS)
             .fill(k.c.layer_01)
-            .center_y()
+            .center()
             .child(
                 text(
                     s.current
@@ -297,15 +356,19 @@ trait ThumbExt {
 
 impl ThumbExt for El {
     fn pixels_placeholder(self, k: &Kit) -> El {
-        self.fill(k.c.layer_01).center_y().child(
-            text("♪")
-                .font(FONT_UI_SEMIBOLD)
-                .color(k.c.text_muted),
-        )
+        self.fill(k.c.layer_01)
+            .center()
+            .child(text("♪").font(FONT_UI_SEMIBOLD).color(k.c.text_muted))
     }
 }
 
-fn chip(k: &Kit, label: &str, key: &str, selected: bool, on_press: impl Fn(&mut State) + 'static) -> El {
+fn chip(
+    k: &Kit,
+    label: &str,
+    key: &str,
+    selected: bool,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
     Button::new(if selected {
         format!("[{label}]")
     } else {
@@ -355,12 +418,12 @@ fn settings_view(s: &State, k: &Kit) -> El {
                 .child(text(name).font(FONT_UI).color(k.c.text_base).truncate())
                 .child(
                     Button::new("Restore")
-                        .on_press(move |st: &mut State| {
-                            match store::restore_backup(&restore) {
+                        .on_press(
+                            move |st: &mut State| match store::restore_backup(&restore) {
                                 Ok(_) => st.status = format!("Restored {restore}"),
                                 Err(err) => st.status = err.to_string(),
-                            }
-                        })
+                            },
+                        )
                         .build(k)
                         .key(format!("backup-restore-{i}")),
                 ),
@@ -368,7 +431,11 @@ fn settings_view(s: &State, k: &Kit) -> El {
     }
     let mut plugin_list = col().gap(4.0);
     if s.plugins.is_empty() {
-        plugin_list = plugin_list.child(text("No plugins installed.").font(FONT_UI).color(k.c.text_muted));
+        plugin_list = plugin_list.child(
+            text("No plugins installed.")
+                .font(FONT_UI)
+                .color(k.c.text_muted),
+        );
     }
     for (i, plugin) in s.plugins.iter().enumerate() {
         let id = plugin.id.clone();
@@ -391,7 +458,11 @@ fn settings_view(s: &State, k: &Kit) -> El {
                                 .into_iter()
                                 .map(|p| crate::PluginRow {
                                     enabled: plugins::is_enabled(&p.id),
-                                    name: if p.name.is_empty() { p.id.clone() } else { p.name },
+                                    name: if p.name.is_empty() {
+                                        p.id.clone()
+                                    } else {
+                                        p.name
+                                    },
                                     id: p.id,
                                 })
                                 .collect();
@@ -456,14 +527,26 @@ fn settings_view(s: &State, k: &Kit) -> El {
                         save_settings(st);
                     },
                 ))
-                .child(toggle_row(k, "Audio normalization", s.audio_normalization, "settings-norm", |st| {
-                    st.audio_normalization = !st.audio_normalization;
-                    save_settings(st);
-                }))
-                .child(toggle_row(k, "Gapless playback", s.gapless_playback, "settings-gapless", |st| {
-                    st.gapless_playback = !st.gapless_playback;
-                    save_settings(st);
-                }))
+                .child(toggle_row(
+                    k,
+                    "Audio normalization",
+                    s.audio_normalization,
+                    "settings-norm",
+                    |st| {
+                        st.audio_normalization = !st.audio_normalization;
+                        save_settings(st);
+                    },
+                ))
+                .child(toggle_row(
+                    k,
+                    "Gapless playback",
+                    s.gapless_playback,
+                    "settings-gapless",
+                    |st| {
+                        st.gapless_playback = !st.gapless_playback;
+                        save_settings(st);
+                    },
+                ))
                 .child(
                     Slider::new("crossfade", s.crossfade_duration)
                         .range(0.0..=12.0)
@@ -500,24 +583,46 @@ fn settings_view(s: &State, k: &Kit) -> El {
                         save_settings(st);
                     },
                 ))
-                .child(toggle_row(k, "Prefer local playback", s.prefer_local_playback, "settings-local", |st| {
-                    st.prefer_local_playback = !st.prefer_local_playback;
-                    save_settings(st);
-                }))
-                .child(toggle_row(k, "Subtitles", s.subtitles_enabled, "settings-subs", |st| {
-                    st.subtitles_enabled = !st.subtitles_enabled;
-                    save_settings(st);
-                })),
+                .child(toggle_row(
+                    k,
+                    "Prefer local playback",
+                    s.prefer_local_playback,
+                    "settings-local",
+                    |st| {
+                        st.prefer_local_playback = !st.prefer_local_playback;
+                        save_settings(st);
+                    },
+                ))
+                .child(toggle_row(
+                    k,
+                    "Subtitles",
+                    s.subtitles_enabled,
+                    "settings-subs",
+                    |st| {
+                        st.subtitles_enabled = !st.subtitles_enabled;
+                        save_settings(st);
+                    },
+                )),
         )
         .child(
             col()
                 .key("settings-downloads")
                 .gap(8.0)
-                .child(text("Downloads").font(FONT_UI_SEMIBOLD).color(k.c.text_base))
-                .child(toggle_row(k, "Downloads enabled", s.downloads_enabled, "settings-dl-on", |st| {
-                    st.downloads_enabled = !st.downloads_enabled;
-                    save_settings(st);
-                }))
+                .child(
+                    text("Downloads")
+                        .font(FONT_UI_SEMIBOLD)
+                        .color(k.c.text_base),
+                )
+                .child(toggle_row(
+                    k,
+                    "Downloads enabled",
+                    s.downloads_enabled,
+                    "settings-dl-on",
+                    |st| {
+                        st.downloads_enabled = !st.downloads_enabled;
+                        save_settings(st);
+                    },
+                ))
                 .child(
                     TextInput::new(&s.download_directory)
                         .placeholder("Download directory")
@@ -568,7 +673,11 @@ fn settings_view(s: &State, k: &Kit) -> El {
             col()
                 .key("settings-account")
                 .gap(8.0)
-                .child(text("Account & AI").font(FONT_UI_SEMIBOLD).color(k.c.text_base))
+                .child(
+                    text("Account & AI")
+                        .font(FONT_UI_SEMIBOLD)
+                        .color(k.c.text_base),
+                )
                 .child(text(&s.account_label).font(FONT_UI).color(k.c.text_base))
                 .child(
                     TextInput::new(&s.cookies_path)
@@ -608,10 +717,16 @@ fn settings_view(s: &State, k: &Kit) -> El {
                                 .key("settings-logout"),
                         ),
                 )
-                .child(toggle_row(k, "LLM enabled", s.llm_enabled, "settings-llm", |st| {
-                    st.llm_enabled = !st.llm_enabled;
-                    save_settings(st);
-                }))
+                .child(toggle_row(
+                    k,
+                    "LLM enabled",
+                    s.llm_enabled,
+                    "settings-llm",
+                    |st| {
+                        st.llm_enabled = !st.llm_enabled;
+                        save_settings(st);
+                    },
+                ))
                 .child(
                     TextInput::new(&s.llm_endpoint)
                         .placeholder("LLM endpoint")
@@ -676,7 +791,11 @@ fn settings_view(s: &State, k: &Kit) -> El {
                         .build(k)
                         .key("settings-save-advanced"),
                 )
-                .child(text("Keybindings").font(FONT_UI_SEMIBOLD).color(k.c.text_base))
+                .child(
+                    text("Keybindings")
+                        .font(FONT_UI_SEMIBOLD)
+                        .color(k.c.text_base),
+                )
                 .child(key_lines)
                 .child(
                     text(match s.sleep_left {
@@ -707,7 +826,11 @@ fn settings_view(s: &State, k: &Kit) -> El {
             col()
                 .key("settings-data")
                 .gap(8.0)
-                .child(text("Data & health").font(FONT_UI_SEMIBOLD).color(k.c.text_base))
+                .child(
+                    text("Data & health")
+                        .font(FONT_UI_SEMIBOLD)
+                        .color(k.c.text_base),
+                )
                 .child(
                     row()
                         .gap(8.0)
@@ -808,14 +931,25 @@ fn choice_row(
 fn stats_view(s: &State, k: &Kit) -> El {
     let mut top_tracks = col().gap(4.0).key("stats-tracks");
     if s.stats.top_tracks.is_empty() {
-        top_tracks = top_tracks.child(text("No plays in this range.").font(FONT_UI).color(k.c.text_muted));
+        top_tracks = top_tracks.child(
+            text("No plays in this range.")
+                .font(FONT_UI)
+                .color(k.c.text_muted),
+        );
     } else {
         let tracks: Vec<Track> = s.stats.top_tracks.iter().map(|(t, _)| t.clone()).collect();
-        top_tracks = top_tracks.child(track_list(s, k, &tracks, "stats", "No plays in this range."));
+        top_tracks = top_tracks.child(track_list(
+            s,
+            k,
+            &tracks,
+            "stats",
+            "No plays in this range.",
+        ));
     }
     let mut top_artists = col().gap(4.0).key("stats-artists");
     for (i, (name, count)) in s.stats.top_artists.iter().enumerate() {
-        let width = ((*count as f32) / (s.stats.top_artists.first().map(|a| a.1).unwrap_or(1) as f32))
+        let width = ((*count as f32)
+            / (s.stats.top_artists.first().map(|a| a.1).unwrap_or(1) as f32))
             .clamp(0.08, 1.0);
         top_artists = top_artists.child(
             col()
@@ -826,7 +960,13 @@ fn stats_view(s: &State, k: &Kit) -> El {
                         .color(k.c.text_base)
                         .truncate(),
                 )
-                .child(el().h(6.0).w(220.0 * width).radius(3.0).fill(k.c.bg_accent).key(format!("artist-bar-{i}"))),
+                .child(
+                    el().h(6.0)
+                        .w(220.0 * width)
+                        .radius(3.0)
+                        .fill(k.c.bg_accent)
+                        .key(format!("artist-bar-{i}")),
+                ),
         );
     }
     col()
@@ -834,29 +974,81 @@ fn stats_view(s: &State, k: &Kit) -> El {
         .child(
             row()
                 .gap(8.0)
-                .child(range_btn(k, "7d", "stats-range-7d", StatsRange::Week, s.stats_range))
-                .child(range_btn(k, "30d", "stats-range-30d", StatsRange::Month, s.stats_range))
-                .child(range_btn(k, "Year", "stats-range-year", StatsRange::Year, s.stats_range))
-                .child(range_btn(k, "All", "stats-range-all", StatsRange::All, s.stats_range)),
+                .child(range_btn(
+                    k,
+                    "7d",
+                    "stats-range-7d",
+                    StatsRange::Week,
+                    s.stats_range,
+                ))
+                .child(range_btn(
+                    k,
+                    "30d",
+                    "stats-range-30d",
+                    StatsRange::Month,
+                    s.stats_range,
+                ))
+                .child(range_btn(
+                    k,
+                    "Year",
+                    "stats-range-year",
+                    StatsRange::Year,
+                    s.stats_range,
+                ))
+                .child(range_btn(
+                    k,
+                    "All",
+                    "stats-range-all",
+                    StatsRange::All,
+                    s.stats_range,
+                )),
         )
         .child(
             row()
                 .key("stats-cards")
                 .gap(8.0)
-                .child(stat_card(k, "Plays", &s.stats.total_plays.to_string(), "stats-plays"))
-                .child(stat_card(k, "Unique", &s.stats.unique_tracks.to_string(), "stats-unique"))
+                .child(stat_card(
+                    k,
+                    "Plays",
+                    &s.stats.total_plays.to_string(),
+                    "stats-plays",
+                ))
+                .child(stat_card(
+                    k,
+                    "Unique",
+                    &s.stats.unique_tracks.to_string(),
+                    "stats-unique",
+                ))
                 .child(stat_card(
                     k,
                     "Listening",
                     &format_listening_time(s.stats.listening_seconds),
                     "stats-time",
                 ))
-                .child(stat_card(k, "Favorites", &s.favorites_count.to_string(), "stats-favs"))
-                .child(stat_card(k, "Downloads", &s.downloads_count.to_string(), "stats-dls")),
+                .child(stat_card(
+                    k,
+                    "Favorites",
+                    &s.favorites_count.to_string(),
+                    "stats-favs",
+                ))
+                .child(stat_card(
+                    k,
+                    "Downloads",
+                    &s.downloads_count.to_string(),
+                    "stats-dls",
+                )),
         )
-        .child(text("Top tracks").font(FONT_UI_SEMIBOLD).color(k.c.text_base))
+        .child(
+            text("Top tracks")
+                .font(FONT_UI_SEMIBOLD)
+                .color(k.c.text_base),
+        )
         .child(top_tracks)
-        .child(text("Top artists").font(FONT_UI_SEMIBOLD).color(k.c.text_base))
+        .child(
+            text("Top artists")
+                .font(FONT_UI_SEMIBOLD)
+                .color(k.c.text_base),
+        )
         .child(top_artists)
         .child(
             row()
@@ -935,7 +1127,12 @@ fn station_list(k: &Kit, stations: &[RadioStation], prefix: &str, empty: &str) -
                     col()
                         .grow(1.0)
                         .min_w(0.0)
-                        .child(text(&station.name).font(FONT_UI_SEMIBOLD).color(k.c.text_base).truncate())
+                        .child(
+                            text(&station.name)
+                                .font(FONT_UI_SEMIBOLD)
+                                .color(k.c.text_base)
+                                .truncate(),
+                        )
                         .child(text(meta).font(FONT_UI).color(k.c.text_muted).truncate()),
                 ),
         );
@@ -951,21 +1148,43 @@ fn radio_view(s: &State, k: &Kit) -> El {
             col()
                 .key("radio-builtin")
                 .gap(4.0)
-                .child(text("Built-in stations").font(FONT_UI_SEMIBOLD).color(k.c.text_base))
-                .child(station_list(k, &s.stations, "station", "No built-in stations.")),
+                .child(
+                    text("Built-in stations")
+                        .font(FONT_UI_SEMIBOLD)
+                        .color(k.c.text_base),
+                )
+                .child(station_list(
+                    k,
+                    &s.stations,
+                    "station",
+                    "No built-in stations.",
+                )),
         )
         .child(
             col()
                 .key("radio-live")
                 .gap(4.0)
-                .child(text("Live streams").font(FONT_UI_SEMIBOLD).color(k.c.text_base))
-                .child(station_list(k, &s.live_stations, "live", "No live streams.")),
+                .child(
+                    text("Live streams")
+                        .font(FONT_UI_SEMIBOLD)
+                        .color(k.c.text_base),
+                )
+                .child(station_list(
+                    k,
+                    &s.live_stations,
+                    "live",
+                    "No live streams.",
+                )),
         )
         .child(
             col()
                 .key("radio-recent")
                 .gap(4.0)
-                .child(text("Recently played stations").font(FONT_UI_SEMIBOLD).color(k.c.text_base))
+                .child(
+                    text("Recently played stations")
+                        .font(FONT_UI_SEMIBOLD)
+                        .color(k.c.text_base),
+                )
                 .child(station_list(
                     k,
                     &s.recent_stations,
@@ -977,7 +1196,11 @@ fn radio_view(s: &State, k: &Kit) -> El {
             col()
                 .key("radio-search")
                 .gap(8.0)
-                .child(text("Radio Browser").font(FONT_UI_SEMIBOLD).color(k.c.text_base))
+                .child(
+                    text("Radio Browser")
+                        .font(FONT_UI_SEMIBOLD)
+                        .color(k.c.text_base),
+                )
                 .child(
                     row()
                         .gap(8.0)
@@ -999,23 +1222,36 @@ fn radio_view(s: &State, k: &Kit) -> El {
                         ),
                 )
                 .child(if s.radio_job.is_pending() {
-                    text("Loading stations…").font(FONT_UI).color(k.c.text_muted)
+                    text("Loading stations…")
+                        .font(FONT_UI)
+                        .color(k.c.text_muted)
                 } else {
-                    station_list(k, &s.radio_results, "rb", "Search Radio Browser for stations.")
+                    station_list(
+                        k,
+                        &s.radio_results,
+                        "rb",
+                        "Search Radio Browser for stations.",
+                    )
                 }),
         )
         .child(
             col()
                 .key("radio-yt")
                 .gap(8.0)
-                .child(text("YouTube radio").font(FONT_UI_SEMIBOLD).color(k.c.text_base))
+                .child(
+                    text("YouTube radio")
+                        .font(FONT_UI_SEMIBOLD)
+                        .color(k.c.text_base),
+                )
                 .child(
                     row()
                         .gap(8.0)
                         .child(
                             Button::new("Start radio")
                                 .on_press(|st: &mut State| {
-                                    if let Some(id) = st.current.as_ref().map(|t| t.video_id.clone()) {
+                                    if let Some(id) =
+                                        st.current.as_ref().map(|t| t.video_id.clone())
+                                    {
                                         start_youtube_radio(st, id);
                                     } else {
                                         st.status = "Play a track first".into();
@@ -1045,6 +1281,295 @@ fn radio_view(s: &State, k: &Kit) -> El {
                     "YouTube radio results play as a queue.",
                 )),
         )
+}
+
+fn playlist_row(k: &Kit, playlist: &ymc_core::types::Playlist, key: String, local: bool) -> El {
+    let id = playlist.playlist_id.clone();
+    let meta = if local {
+        let origin = playlist_origin_label(&playlist.playlist_id);
+        match &playlist.synced_at {
+            Some(synced) => format!("{} tracks · {origin} · {synced}", playlist.tracks.len()),
+            None => format!("{} tracks · {origin}", playlist.tracks.len()),
+        }
+    } else {
+        playlist.playlist_id.clone()
+    };
+    row()
+        .key(key)
+        .w_full()
+        .h(44.0)
+        .px(8.0)
+        .gap(8.0)
+        .center_y()
+        .radius(RADIUS)
+        .on_press(move |st: &mut State| {
+            if local {
+                select_local_playlist(st, &id);
+            } else {
+                start_playlist_detail(st, id.clone());
+            }
+        })
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .child(
+                    text(&playlist.name)
+                        .font(FONT_UI_SEMIBOLD)
+                        .color(k.c.text_base)
+                        .truncate(),
+                )
+                .child(text(meta).font(FONT_UI).color(k.c.text_muted).truncate()),
+        )
+}
+
+fn playlists_view(s: &State, k: &Kit) -> El {
+    if s.selected_playlist.is_some() || (s.playlist_job.is_pending() && s.detail_for.is_some()) {
+        return playlist_detail_view(s, k);
+    }
+    let mut local = col().key("playlists-local").gap(4.0);
+    if s.local_playlists.is_empty() {
+        local = local.child(
+            text("No local playlists yet. Create one or import a URL.")
+                .font(FONT_UI)
+                .color(k.c.text_muted),
+        );
+    } else {
+        for (i, playlist) in s.local_playlists.iter().enumerate() {
+            local = local.child(playlist_row(k, playlist, format!("local-pl-{i}"), true));
+        }
+    }
+    let mut smart = col().key("playlists-smart").gap(4.0);
+    for (i, (id, label)) in [
+        ("top_tracks_7d", "Top tracks 7d"),
+        ("top_tracks_all", "Top tracks all"),
+        ("rediscover", "Rediscover"),
+        ("top_artist_deep_dive", "Top artist deep dive"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if let Some(playlist) = s
+            .local_playlists
+            .iter()
+            .find(|playlist| playlist.playlist_id == id)
+        {
+            smart = smart.child(playlist_row(k, playlist, format!("smart-pl-{i}"), true));
+        } else {
+            smart = smart.child(
+                text(format!("{label} · refresh to build"))
+                    .font(FONT_UI)
+                    .color(k.c.text_muted),
+            );
+        }
+    }
+    smart = smart.child(
+        Button::new("Refresh smart playlists")
+            .on_press(|st: &mut State| refresh_smart_playlists(st))
+            .build(k)
+            .key("playlist-smart-refresh"),
+    );
+    let mut library = col().key("playlists-library").gap(4.0);
+    if s.signed_in {
+        if s.library_job.is_pending() && s.library_playlists.is_empty() {
+            library = library.child(text("Loading library…").font(FONT_UI).color(k.c.text_muted));
+        } else if s.library_playlists.is_empty() {
+            library = library.child(
+                text("No account playlists found.")
+                    .font(FONT_UI)
+                    .color(k.c.text_muted),
+            );
+        } else {
+            for (i, playlist) in s.library_playlists.iter().enumerate() {
+                library = library.child(playlist_row(k, playlist, format!("lib-pl-{i}"), false));
+            }
+        }
+    } else {
+        library = library.child(
+            text("Sign in from Settings to load YouTube Music playlists.")
+                .font(FONT_UI)
+                .color(k.c.text_muted),
+        );
+    }
+    col()
+        .key("playlists-root")
+        .gap(12.0)
+        .child(text(&s.status).font(FONT_UI).color(k.c.text_muted))
+        .child(
+            text("Your playlists")
+                .font(FONT_UI_SEMIBOLD)
+                .color(k.c.text_base),
+        )
+        .child(local)
+        .child(
+            row()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    TextInput::new(&s.playlist_name_edit)
+                        .placeholder("New playlist name")
+                        .width(None)
+                        .on_edit(|st: &mut State| &mut st.playlist_name_edit)
+                        .on_submit(|st: &mut State, _| create_playlist(st))
+                        .build(k)
+                        .key("playlist-create-name"),
+                )
+                .child(
+                    Button::new("Create")
+                        .on_press(|st: &mut State| create_playlist(st))
+                        .build(k)
+                        .key("playlist-create"),
+                ),
+        )
+        .child(
+            text("Smart playlists")
+                .font(FONT_UI_SEMIBOLD)
+                .color(k.c.text_base),
+        )
+        .child(smart)
+        .child(
+            text("On YouTube")
+                .font(FONT_UI_SEMIBOLD)
+                .color(k.c.text_base),
+        )
+        .child(library)
+        .child(
+            row()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    TextInput::new(&s.playlist_url_edit)
+                        .placeholder("Import YouTube or Spotify playlist URL")
+                        .width(None)
+                        .on_edit(|st: &mut State| &mut st.playlist_url_edit)
+                        .on_submit(|st: &mut State, _| import_playlist_url(st))
+                        .build(k)
+                        .key("playlist-import-url"),
+                )
+                .child(
+                    Button::new("Import")
+                        .on_press(|st: &mut State| import_playlist_url(st))
+                        .build(k)
+                        .key("playlist-import"),
+                ),
+        )
+}
+
+fn playlist_detail_view(s: &State, k: &Kit) -> El {
+    let mut header = col().key("playlist-detail").gap(8.0);
+    header = header.child(
+        Button::new("Back")
+            .on_press(|st: &mut State| close_playlist_detail(st))
+            .build(k)
+            .key("playlist-back"),
+    );
+    if s.playlist_job.is_pending() && s.selected_playlist.is_none() {
+        return header.child(
+            text("Loading playlist…")
+                .font(FONT_UI)
+                .color(k.c.text_muted),
+        );
+    }
+    let Some(playlist) = &s.selected_playlist else {
+        return header.child(
+            text("Playlist unavailable.")
+                .font(FONT_UI)
+                .color(k.c.text_muted),
+        );
+    };
+    let origin = playlist_origin_label(&playlist.playlist_id);
+    let mut title_row = row().gap(8.0).center_y();
+    if let Some(first) = playlist.tracks.first() {
+        title_row = title_row.child(row_thumb(s, k, first, "playlist-art".into()));
+    }
+    title_row = title_row.child(
+        col()
+            .grow(1.0)
+            .min_w(0.0)
+            .child(
+                text(&playlist.name)
+                    .font(FONT_MD)
+                    .color(k.c.text_base)
+                    .truncate(),
+            )
+            .child(
+                text(format!("{} tracks · {origin}", playlist.tracks.len()))
+                    .font(FONT_UI)
+                    .color(k.c.text_muted),
+            ),
+    );
+    title_row = title_row.child(
+        Button::new("Play")
+            .on_press(|st: &mut State| play_selected_playlist(st))
+            .build(k)
+            .key("playlist-play"),
+    );
+    header = header.child(title_row);
+    if s.selected_is_local {
+        header = header.child(
+            row()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    TextInput::new(&s.playlist_name_edit)
+                        .placeholder("Rename playlist")
+                        .width(None)
+                        .on_edit(|st: &mut State| &mut st.playlist_name_edit)
+                        .on_submit(|st: &mut State, _| rename_selected(st))
+                        .build(k)
+                        .key("playlist-rename-name"),
+                )
+                .child(
+                    Button::new("Rename")
+                        .on_press(|st: &mut State| rename_selected(st))
+                        .build(k)
+                        .key("playlist-rename"),
+                )
+                .child(
+                    Button::new(if s.playlist_delete_armed {
+                        "Confirm delete"
+                    } else {
+                        "Delete playlist"
+                    })
+                    .on_press(|st: &mut State| delete_selected(st))
+                    .build(k)
+                    .key("playlist-delete"),
+                ),
+        );
+        header = header.child(
+            row()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    TextInput::new(&s.playlist_add_edit)
+                        .placeholder("Add video id or YouTube URL")
+                        .width(None)
+                        .on_edit(|st: &mut State| &mut st.playlist_add_edit)
+                        .on_submit(|st: &mut State, _| add_track_to_selected(st))
+                        .build(k)
+                        .key("playlist-add-input"),
+                )
+                .child(
+                    Button::new("Add")
+                        .on_press(|st: &mut State| add_track_to_selected(st))
+                        .build(k)
+                        .key("playlist-add"),
+                ),
+        );
+    } else {
+        header = header.child(
+            text("Remote playlist. Import it to edit locally.")
+                .font(FONT_UI)
+                .color(k.c.text_muted),
+        );
+    }
+    header.child(track_list(
+        s,
+        k,
+        &playlist.tracks,
+        "pldetail",
+        "This playlist has no tracks.",
+    ))
 }
 
 fn content_for(s: &State, k: &Kit) -> El {
@@ -1139,15 +1664,15 @@ fn content_for(s: &State, k: &Kit) -> El {
                 .child(
                     row()
                         .gap(6.0)
-                        .child(chip(k, "Songs", "search-filter-songs", s.search_filter == SearchFilter::Songs, |st| {
-                            st.search_filter = SearchFilter::Songs;
-                        }))
-                        .child(chip(k, "Albums", "search-filter-albums", s.search_filter == SearchFilter::Albums, |st| {
-                            st.search_filter = SearchFilter::Albums;
-                        }))
-                        .child(chip(k, "Artists", "search-filter-artists", s.search_filter == SearchFilter::Artists, |st| {
-                            st.search_filter = SearchFilter::Artists;
-                        }))
+                        .child(chip(
+                            k,
+                            "Songs",
+                            "search-filter-songs",
+                            s.search_filter == SearchFilter::Songs,
+                            |st| {
+                                st.search_filter = SearchFilter::Songs;
+                            },
+                        ))
                         .child(chip(
                             k,
                             "Playlists",
@@ -1173,14 +1698,9 @@ fn content_for(s: &State, k: &Kit) -> El {
         Nav::Favorites => track_list(s, k, &s.favorites, "fav", "No favorites yet."),
         Nav::History => {
             let tracks: Vec<Track> = s.history_rows.iter().map(|(t, _)| t.clone()).collect();
-            track_list(
-                s,
-                k,
-                &tracks,
-                "hist",
-                "History fills as tracks play.",
-            )
+            track_list(s, k, &tracks, "hist", "History fills as tracks play.")
         }
+        Nav::Playlists => playlists_view(s, k),
         Nav::Lyrics => lyrics_view(s, k),
         Nav::Radio => radio_view(s, k),
         Nav::Downloads => downloads_view(s, k),
@@ -1247,7 +1767,12 @@ fn search_results(s: &State, k: &Kit) -> El {
                             st.search_filter = SearchFilter::Songs;
                             start_search(st);
                         })
-                        .child(text(&album.name).font(FONT_UI).color(k.c.text_base).truncate()),
+                        .child(
+                            text(&album.name)
+                                .font(FONT_UI)
+                                .color(k.c.text_base)
+                                .truncate(),
+                        ),
                 );
             }
             list
@@ -1278,7 +1803,12 @@ fn search_results(s: &State, k: &Kit) -> El {
                             st.search_filter = SearchFilter::Songs;
                             start_search(st);
                         })
-                        .child(text(&artist.name).font(FONT_UI).color(k.c.text_base).truncate()),
+                        .child(
+                            text(&artist.name)
+                                .font(FONT_UI)
+                                .color(k.c.text_base)
+                                .truncate(),
+                        ),
                 );
             }
             list
@@ -1298,14 +1828,50 @@ fn search_results(s: &State, k: &Kit) -> El {
             }
             for (i, playlist) in s.search.playlists.iter().enumerate() {
                 let id = playlist.playlist_id.clone();
+                let letter = playlist
+                    .name
+                    .chars()
+                    .next()
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| "♪".into());
                 list = list.child(
                     row()
                         .key(format!("playlist-{i}"))
-                        .h(36.0)
+                        .w_full()
+                        .h(44.0)
                         .px(8.0)
+                        .gap(8.0)
                         .center_y()
-                        .on_press(move |st: &mut State| play_playlist(st, id.clone()))
-                        .child(text(&playlist.name).font(FONT_UI).color(k.c.text_base).truncate()),
+                        .radius(RADIUS)
+                        .on_press(move |st: &mut State| {
+                            start_playlist_detail(st, id.clone());
+                            st.nav = Nav::Playlists as usize;
+                        })
+                        .child(
+                            el().w(40.0)
+                                .h(40.0)
+                                .radius(RADIUS)
+                                .fill(k.c.layer_01)
+                                .center()
+                                .child(text(letter).font(FONT_UI_SEMIBOLD).color(k.c.text_muted)),
+                        )
+                        .child(
+                            col()
+                                .grow(1.0)
+                                .min_w(0.0)
+                                .child(
+                                    text(&playlist.name)
+                                        .font(FONT_UI_SEMIBOLD)
+                                        .color(k.c.text_base)
+                                        .truncate(),
+                                )
+                                .child(
+                                    text(&playlist.playlist_id)
+                                        .font(FONT_UI)
+                                        .color(k.c.text_muted)
+                                        .truncate(),
+                                ),
+                        ),
                 );
             }
             list
@@ -1317,7 +1883,8 @@ fn lyrics_view(s: &State, k: &Kit) -> El {
     let mut col_el = col().gap(6.0).key("lyrics");
     if let Some(lines) = &s.lyrics.synced {
         let current = current_line_index(lines, s.progress);
-        let shown = lines.iter().take(s.list_limit.max(LIST_PAGE));
+        let cap = s.list_limit.max(LIST_PAGE);
+        let shown = lines.iter().take(cap);
         for (i, line) in shown.enumerate() {
             if current == Some(i) {
                 let next = lines.get(i + 1).map(|n| n.time);
@@ -1330,7 +1897,7 @@ fn lyrics_view(s: &State, k: &Kit) -> El {
                             .font(if word == Some(wi) {
                                 FONT_UI_SEMIBOLD
                             } else {
-                                FONT_UI
+                                FONT_MD
                             })
                             .color(if word == Some(wi) {
                                 k.c.text_base
@@ -1341,11 +1908,19 @@ fn lyrics_view(s: &State, k: &Kit) -> El {
                 }
                 col_el = col_el.child(row_el);
             } else {
-                col_el = col_el.child(text(&line.text).font(FONT_UI).color(k.c.text_muted));
+                col_el = col_el.child(text(&line.text).font(FONT_MD).color(k.c.text_muted));
             }
         }
+        if lines.len() > cap {
+            col_el = col_el.child(
+                Button::new(format!("Show more ({})", lines.len() - cap))
+                    .on_press(|st: &mut State| st.list_limit += LIST_PAGE)
+                    .build(k)
+                    .key("lyrics-list-more"),
+            );
+        }
     } else if let Some(plain) = &s.lyrics.plain {
-        col_el = col_el.child(text(plain).font(FONT_UI).color(k.c.text_muted));
+        col_el = col_el.child(text(plain).font(FONT_MD).color(k.c.text_muted));
     } else {
         col_el = col_el.child(
             text("Lyrics appear after a track starts.")
@@ -1398,18 +1973,23 @@ fn downloads_view(s: &State, k: &Kit) -> El {
             Button::new("Show more")
                 .on_press(|s: &mut State| s.list_limit += LIST_PAGE)
                 .build(k)
-                .key("list-more"),
+                .key("dl-list-more"),
         );
     }
     list
 }
 
 fn player_bar(s: &State, k: &Kit, narrow: bool) -> El {
-    let now = s
+    let title = s
         .current
         .as_ref()
-        .map(|t| format!("{} — {}", t.title, t.artist_names()))
+        .map(|t| t.title.clone())
         .unwrap_or_else(|| "Nothing playing".into());
+    let artist = s
+        .current
+        .as_ref()
+        .map(|t| t.artist_names())
+        .unwrap_or_default();
     let favorited = s
         .current
         .as_ref()
@@ -1429,12 +2009,16 @@ fn player_bar(s: &State, k: &Kit, narrow: bool) -> El {
                 .center_y()
                 .child(album_thumb(s, k, "player-art"))
                 .child(
-                    text(now)
-                        .font(FONT_UI)
-                        .color(k.c.text_muted)
-                        .truncate()
+                    col()
                         .grow(1.0)
-                        .min_w(0.0),
+                        .min_w(0.0)
+                        .child(
+                            text(title)
+                                .font(FONT_UI_SEMIBOLD)
+                                .color(k.c.text_base)
+                                .truncate(),
+                        )
+                        .child(text(artist).font(FONT_UI).color(k.c.text_muted).truncate()),
                 )
                 .child(
                     text(format!(
@@ -1564,12 +2148,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .build(k)
                 .key("btn-queue"),
         )
-        .child(spacer())
-        .child(album_thumb(s, k, "album-art"));
+        .child(spacer());
 
     let hairline = el().w_full().h(1.0).fill(k.c.border_muted);
 
-    let mut sidebar = col()
+    let sidebar = col()
         .key("sidebar")
         .w(if collapsed {
             SIDEBAR_COLLAPSED_W
@@ -1577,44 +2160,167 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             SIDEBAR_W
         })
         .h_full()
+        .min_h(0.0)
         .padding(8.0)
-        .gap(4.0)
         .fill(k.c.bg_base)
-        .child(nav_item(k, "Home", "nav-home", s.nav == 0, 0, collapsed))
-        .child(nav_item(k, "Search", "nav-search", s.nav == 1, 1, collapsed))
-        .child(nav_item(k, "Queue", "nav-queue", s.nav == 2, 2, collapsed))
-        .child(nav_item(k, "Favorites", "nav-favorites", s.nav == 3, 3, collapsed))
-        .child(nav_item(k, "History", "nav-history", s.nav == 4, 4, collapsed))
-        .child(nav_item(k, "Lyrics", "nav-lyrics", s.nav == 5, 5, collapsed))
-        .child(nav_item(k, "Radio", "nav-radio", s.nav == 6, 6, collapsed))
-        .child(nav_item(k, "Downloads", "nav-downloads", s.nav == 7, 7, collapsed))
-        .child(nav_item(k, "Stats", "nav-stats", s.nav == 8, 8, collapsed))
-        .child(nav_item(k, "Settings", "nav-settings", s.nav == 9, 9, collapsed))
-        .child(nav_item(k, "Chat", "nav-chat", s.nav == 10, 10, collapsed));
-    let _ = &mut sidebar;
+        .child(
+            col()
+                .grow(1.0)
+                .min_h(0.0)
+                .gap(4.0)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .child(nav_item(
+                    k,
+                    "Home",
+                    "Ho",
+                    "nav-home",
+                    s.nav == 0,
+                    0,
+                    collapsed,
+                ))
+                .child(nav_item(
+                    k,
+                    "Search",
+                    "Se",
+                    "nav-search",
+                    s.nav == 1,
+                    1,
+                    collapsed,
+                ))
+                .child(nav_item(
+                    k,
+                    "Queue",
+                    "Qu",
+                    "nav-queue",
+                    s.nav == 2,
+                    2,
+                    collapsed,
+                ))
+                .child(nav_item(
+                    k,
+                    "Playlists",
+                    "Pl",
+                    "nav-playlists",
+                    s.nav == 11,
+                    11,
+                    collapsed,
+                ))
+                .child(nav_item(
+                    k,
+                    "Favorites",
+                    "Fa",
+                    "nav-favorites",
+                    s.nav == 3,
+                    3,
+                    collapsed,
+                ))
+                .child(nav_item(
+                    k,
+                    "History",
+                    "Hi",
+                    "nav-history",
+                    s.nav == 4,
+                    4,
+                    collapsed,
+                ))
+                .child(nav_item(
+                    k,
+                    "Lyrics",
+                    "Ly",
+                    "nav-lyrics",
+                    s.nav == 5,
+                    5,
+                    collapsed,
+                ))
+                .child(nav_item(
+                    k,
+                    "Radio",
+                    "Ra",
+                    "nav-radio",
+                    s.nav == 6,
+                    6,
+                    collapsed,
+                ))
+                .child(nav_item(
+                    k,
+                    "Downloads",
+                    "Do",
+                    "nav-downloads",
+                    s.nav == 7,
+                    7,
+                    collapsed,
+                ))
+                .child(nav_item(
+                    k,
+                    "Stats",
+                    "St",
+                    "nav-stats",
+                    s.nav == 8,
+                    8,
+                    collapsed,
+                ))
+                .child(nav_item(
+                    k,
+                    "Settings",
+                    "Set",
+                    "nav-settings",
+                    s.nav == 9,
+                    9,
+                    collapsed,
+                ))
+                .child(nav_item(
+                    k,
+                    "Chat",
+                    "Ch",
+                    "nav-chat",
+                    s.nav == 10,
+                    10,
+                    collapsed,
+                )),
+        );
 
     let mut queue_list = col().gap(4.0);
     for (i, track) in s.queue.iter().enumerate() {
         let jump = i;
-        let title = track.title.clone();
+        let active = i == s.queue_position;
         queue_list = queue_list.child(
             row()
                 .key(format!("qp-{i}"))
                 .w_full()
+                .h(40.0)
+                .px(4.0)
                 .gap(6.0)
                 .center_y()
+                .radius(RADIUS)
+                .fill(if active {
+                    k.c.layer_01
+                } else {
+                    k.c.bg_base.alpha(0.0)
+                })
+                .on_press(move |_s: &mut State| session::play_at(jump))
+                .child(thumb_box(s, k, track, format!("qp-art-{i}"), 28.0))
                 .child(
-                    text(format!("{}. {title}", i + 1))
-                        .font(FONT_UI)
-                        .color(if i == s.queue_position {
-                            k.c.text_base
-                        } else {
-                            k.c.text_muted
-                        })
-                        .truncate()
+                    col()
                         .grow(1.0)
                         .min_w(0.0)
-                        .on_press(move |_s: &mut State| session::play_at(jump)),
+                        .child(
+                            text(&track.title)
+                                .font(if active { FONT_UI_SEMIBOLD } else { FONT_UI })
+                                .color(if active {
+                                    k.c.text_base
+                                } else {
+                                    k.c.text_muted
+                                })
+                                .truncate(),
+                        )
+                        .child(
+                            text(track.artist_names())
+                                .font(FONT_UI)
+                                .color(k.c.text_muted)
+                                .truncate(),
+                        ),
                 )
                 .child(
                     Button::new("×")
@@ -1649,7 +2355,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             col()
                 .grow(1.0)
                 .min_h(0.0)
-                .scroll(ScrollSpec { stick_bottom: false })
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
                 .child(queue_list),
         );
 
@@ -1665,7 +2373,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .key("content-scroll")
                 .grow(1.0)
                 .min_h(0.0)
-                .scroll(ScrollSpec { stick_bottom: false })
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
                 .padding(16.0)
                 .gap(12.0)
                 .fill(k.c.layer_01)

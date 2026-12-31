@@ -7,8 +7,8 @@ use rune::{AppSpec, Key, KeyEvent, Latest, Pixels, TextEdit, Tx, Waker};
 use std::collections::{HashMap, HashSet};
 use store::{Config, DownloadEntry};
 use ymc_core::lyrics::Lyrics;
-use ymc_core::smart::HistoryEntry;
-use ymc_core::stats::{compute_stats_since, ListeningStats};
+use ymc_core::smart::{HistoryEntry, SmartRule, apply_smart_rule};
+use ymc_core::stats::{ListeningStats, compute_stats_since};
 use ymc_core::types::{Album, Artist, Playlist, RadioStation, RepeatMode, SearchHit, Track};
 
 pub use view::view;
@@ -40,6 +40,7 @@ pub enum Nav {
     Stats = 8,
     Settings = 9,
     Chat = 10,
+    Playlists = 11,
 }
 
 impl Nav {
@@ -55,6 +56,7 @@ impl Nav {
             8 => Self::Stats,
             9 => Self::Settings,
             10 => Self::Chat,
+            11 => Self::Playlists,
             _ => Self::Home,
         }
     }
@@ -103,6 +105,13 @@ pub struct SearchBuckets {
     pub playlists: Vec<Playlist>,
 }
 
+#[derive(Clone)]
+pub enum RowArtResult {
+    Ready(u32, u32, Vec<u8>),
+    FetchFailed,
+    DecodeFailed,
+}
+
 pub struct State {
     pub nav: usize,
     pub query: TextEdit,
@@ -147,6 +156,17 @@ pub struct State {
     pub art_for: Option<String>,
     pub row_art: HashMap<String, Pixels>,
     pub row_art_tried: HashSet<String>,
+    pub row_art_attempts: HashMap<String, u8>,
+    pub local_playlists: Vec<Playlist>,
+    pub library_playlists: Vec<Playlist>,
+    pub library_loaded: bool,
+    pub selected_playlist: Option<Playlist>,
+    pub selected_is_local: bool,
+    pub detail_for: Option<String>,
+    pub playlist_delete_armed: bool,
+    pub playlist_name_edit: TextEdit,
+    pub playlist_url_edit: TextEdit,
+    pub playlist_add_edit: TextEdit,
     pub sleep_left: Option<u64>,
     pub keybindings: HashMap<String, Vec<String>>,
     pub sidebar_open: bool,
@@ -186,13 +206,16 @@ pub struct State {
     pub home_job: Latest<Result<Vec<Track>, String>>,
     pub lyric_job: Latest<Lyrics>,
     pub art_job: Latest<Option<(u32, u32, Vec<u8>)>>,
-    pub row_art_job: Latest<Vec<(String, Option<(u32, u32, Vec<u8>)>)>>,
+    pub row_art_job: Latest<Vec<(String, RowArtResult)>>,
     pub chat_job: Latest<String>,
     pub radio_job: Latest<Result<Vec<RadioStation>, String>>,
     pub radio_tracks_job: Latest<Result<Vec<Track>, String>>,
-    pub playlist_job: Latest<Result<Vec<Track>, String>>,
+    pub playlist_job: Latest<Result<Playlist, String>>,
     pub download_job: Latest<Result<String, String>>,
     pub account_job: Latest<String>,
+    pub library_job: Latest<Result<Vec<Playlist>, String>>,
+    pub import_job: Latest<Result<Playlist, String>>,
+    pub add_track_job: Latest<Result<Track, String>>,
     pub lyric_for: Option<String>,
 }
 
@@ -254,6 +277,17 @@ impl Default for State {
             art_for: None,
             row_art: HashMap::new(),
             row_art_tried: HashSet::new(),
+            row_art_attempts: HashMap::new(),
+            local_playlists: store::PlaylistsStore::open().load().unwrap_or_default(),
+            library_playlists: Vec::new(),
+            library_loaded: false,
+            selected_playlist: None,
+            selected_is_local: false,
+            detail_for: None,
+            playlist_delete_armed: false,
+            playlist_name_edit: TextEdit::new(""),
+            playlist_url_edit: TextEdit::new(""),
+            playlist_add_edit: TextEdit::new(""),
             sleep_left: sleep_left_secs(),
             keybindings,
             sidebar_open: true,
@@ -280,12 +314,14 @@ impl Default for State {
             prefer_local_playback: config.prefer_local_playback.unwrap_or(true),
             subtitles_enabled: config.subtitles_enabled.unwrap_or(false),
             downloads_enabled: config.downloads_enabled.unwrap_or(false),
-            download_directory: TextEdit::new(
-                config
-                    .download_directory
-                    .clone()
-                    .unwrap_or_else(|| store::config_dir().join("downloads").to_string_lossy().into()),
-            ),
+            download_directory: TextEdit::new(config.download_directory.clone().unwrap_or_else(
+                || {
+                    store::config_dir()
+                        .join("downloads")
+                        .to_string_lossy()
+                        .into()
+                },
+            )),
             download_format: config
                 .download_format
                 .clone()
@@ -322,6 +358,9 @@ impl Default for State {
             playlist_job: Latest::default(),
             download_job: Latest::default(),
             account_job: Latest::default(),
+            library_job: Latest::default(),
+            import_job: Latest::default(),
+            add_track_job: Latest::default(),
             lyric_for: None,
         };
         recompute_stats(&mut state);
@@ -456,6 +495,23 @@ pub fn refresh_library(state: &mut State) {
         .collect();
     state.downloads_count = state.download_entries.len();
     state.recent_stations = store::RadioHistoryStore::open().load().unwrap_or_default();
+    state.local_playlists = store::PlaylistsStore::open().load().unwrap_or_default();
+    if state.selected_is_local {
+        if let Some(id) = state
+            .selected_playlist
+            .as_ref()
+            .map(|playlist| playlist.playlist_id.clone())
+        {
+            if let Some(fresh) = state
+                .local_playlists
+                .iter()
+                .find(|playlist| playlist.playlist_id == id)
+                .cloned()
+            {
+                state.selected_playlist = Some(fresh);
+            }
+        }
+    }
     recompute_stats(state);
 }
 
@@ -567,7 +623,10 @@ fn setup(state: &mut State, waker: Waker) {
     state.radio_tracks_job.set_waker(waker.clone());
     state.playlist_job.set_waker(waker.clone());
     state.download_job.set_waker(waker.clone());
-    state.account_job.set_waker(waker);
+    state.account_job.set_waker(waker.clone());
+    state.library_job.set_waker(waker.clone());
+    state.import_job.set_waker(waker.clone());
+    state.add_track_job.set_waker(waker);
     session::ensure_player(state.volume);
     session::start_desktop();
     session::apply_window_icon();
@@ -587,6 +646,13 @@ fn poll(state: &mut State, _now: f64, tx: &mut Tx) -> bool {
             state.plugins = plugin_rows();
             state.account_label = account_label();
             state.signed_in = store::AuthStore::open().cookie().is_some();
+        }
+        if state.nav == Nav::Playlists as usize
+            && state.signed_in
+            && !state.library_loaded
+            && !state.library_job.is_pending()
+        {
+            start_library_playlists(state);
         }
         dirty = true;
     }
@@ -626,11 +692,30 @@ fn poll(state: &mut State, _now: f64, tx: &mut Tx) -> bool {
         dirty = true;
     }
     if let Some(rows) = state.row_art_job.take() {
-        for (id, decoded) in rows {
-            state.row_art_tried.insert(id.clone());
-            if let Some((w, h, rgba)) = decoded {
-                state.row_art.insert(id, Pixels::from_rgba(w, h, rgba));
+        for (id, result) in rows {
+            match result {
+                RowArtResult::Ready(w, h, rgba) => {
+                    state.row_art_tried.insert(id.clone());
+                    state.row_art_attempts.remove(&id);
+                    state.row_art.insert(id, Pixels::from_rgba(w, h, rgba));
+                }
+                RowArtResult::FetchFailed => {
+                    let attempts = state.row_art_attempts.entry(id.clone()).or_insert(0);
+                    *attempts = attempts.saturating_add(1);
+                    if *attempts >= 3 {
+                        state.row_art_tried.insert(id);
+                    }
+                }
+                RowArtResult::DecodeFailed => {
+                    let _ = store::remove_album_art(&id);
+                    state.row_art_tried.insert(id);
+                }
             }
+        }
+        if state.row_art.len() > 256 {
+            state.row_art.clear();
+            state.row_art_tried.clear();
+            state.row_art_attempts.clear();
         }
         dirty = true;
     }
@@ -664,12 +749,55 @@ fn poll(state: &mut State, _now: f64, tx: &mut Tx) -> bool {
     }
     if let Some(result) = state.playlist_job.take() {
         match result {
-            Ok(tracks) if !tracks.is_empty() => {
-                session::play_tracks(tracks, 0);
-                refresh_library(state);
-                state.status = "Playing playlist".into();
+            Ok(playlist) => {
+                if state.detail_for.as_deref() == Some(playlist.playlist_id.as_str()) {
+                    state.selected_playlist = Some(playlist.clone());
+                    state.selected_is_local = false;
+                    state.status = if playlist.tracks.is_empty() {
+                        "Playlist is empty".into()
+                    } else {
+                        format!("{} tracks", playlist.tracks.len())
+                    };
+                }
             }
-            Ok(_) => state.status = "Playlist is empty".into(),
+            Err(err) => {
+                if state.detail_for.is_some() {
+                    state.status = err;
+                }
+            }
+        }
+        dirty = true;
+    }
+    if let Some(result) = state.library_job.take() {
+        match result {
+            Ok(playlists) => {
+                state.library_playlists = playlists;
+                state.library_loaded = true;
+            }
+            Err(err) => {
+                state.library_loaded = true;
+                state.status = err;
+            }
+        }
+        dirty = true;
+    }
+    if let Some(result) = state.import_job.take() {
+        match result {
+            Ok(playlist) => match store::PlaylistsStore::open().upsert(&playlist) {
+                Ok(()) => {
+                    refresh_library(state);
+                    select_local_playlist(state, &playlist.playlist_id);
+                    state.status = format!("Imported {}", playlist.name);
+                }
+                Err(err) => state.status = err.to_string(),
+            },
+            Err(err) => state.status = err,
+        }
+        dirty = true;
+    }
+    if let Some(result) = state.add_track_job.take() {
+        match result {
+            Ok(track) => add_fetched_track(state, track),
             Err(err) => state.status = err,
         }
         dirty = true;
@@ -711,19 +839,24 @@ fn poll(state: &mut State, _now: f64, tx: &mut Tx) -> bool {
                 let title = track.title.clone();
                 let artist = track.artist_names();
                 let duration = track.duration.or(Some(state.duration));
-                state.lyric_job.request((title, artist, duration), |(title, artist, duration)| {
-                    ytmusic::fetch_lyrics(&title, &artist, duration).unwrap_or_default()
-                });
+                state
+                    .lyric_job
+                    .request((title, artist, duration), |(title, artist, duration)| {
+                        ytmusic::fetch_lyrics(&title, &artist, duration).unwrap_or_default()
+                    });
             }
             if state.art_for.as_deref() != Some(track.video_id.as_str()) {
                 state.art_for = Some(track.video_id.clone());
                 state.art = None;
                 let video_id = track.video_id.clone();
                 let thumbnail = track.thumbnail.clone();
-                state.art_job.request((video_id, thumbnail), |(video_id, thumbnail)| {
-                    let bytes = ytmusic::fetch_album_art(&video_id, thumbnail.as_deref()).ok()?;
-                    decode_art(&bytes)
-                });
+                state
+                    .art_job
+                    .request((video_id, thumbnail), |(video_id, thumbnail)| {
+                        let bytes =
+                            ytmusic::fetch_album_art(&video_id, thumbnail.as_deref()).ok()?;
+                        decode_art(&bytes)
+                    });
             }
         }
         dirty = true;
@@ -744,26 +877,63 @@ fn poll(state: &mut State, _now: f64, tx: &mut Tx) -> bool {
     dirty
 }
 
+fn visible_tracks(state: &State) -> Vec<&Track> {
+    match Nav::from_index(state.nav) {
+        Nav::Home => {
+            let mut tracks = Vec::new();
+            tracks.extend(state.trending_tracks.iter());
+            tracks.extend(state.recent_tracks.iter());
+            tracks.extend(state.favorites.iter());
+            tracks
+        }
+        Nav::Search => state.results.iter().collect(),
+        Nav::Queue => state.queue.iter().collect(),
+        Nav::Favorites => state.favorites.iter().collect(),
+        Nav::History => state.history_rows.iter().map(|(track, _)| track).collect(),
+        Nav::Radio => state.radio_tracks.iter().collect(),
+        Nav::Downloads => state.download_tracks.iter().collect(),
+        Nav::Stats => state
+            .stats
+            .top_tracks
+            .iter()
+            .map(|(track, _)| track)
+            .collect(),
+        Nav::Playlists => state
+            .selected_playlist
+            .as_ref()
+            .map(|playlist| playlist.tracks.iter().collect())
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
 fn request_row_art(state: &mut State) {
     if state.row_art_job.is_pending() {
         return;
     }
-    let mut ids = Vec::new();
+    let mut pairs = Vec::new();
     let mut push = |track: &Track| {
-        if ids.len() >= 12 {
+        if pairs.len() >= 16 {
             return;
         }
-        if !state.row_art_tried.contains(&track.video_id) && !ids.contains(&track.video_id) {
-            ids.push(track.video_id.clone());
+        if state.row_art.contains_key(&track.video_id)
+            || state.row_art_tried.contains(&track.video_id)
+            || pairs.iter().any(|(id, _)| id == &track.video_id)
+        {
+            return;
         }
+        pairs.push((track.video_id.clone(), track.thumbnail.clone()));
     };
+    for track in visible_tracks(state) {
+        push(track);
+    }
     for track in state
-        .results
+        .queue
         .iter()
+        .chain(state.results.iter())
         .chain(state.favorites.iter())
         .chain(state.recent_tracks.iter())
         .chain(state.trending_tracks.iter())
-        .chain(state.queue.iter())
         .chain(state.download_tracks.iter())
         .chain(state.radio_tracks.iter())
     {
@@ -772,22 +942,39 @@ fn request_row_art(state: &mut State) {
     for (track, _) in &state.history_rows {
         push(track);
     }
-    if ids.is_empty() {
+    if let Some(playlist) = &state.selected_playlist {
+        for track in &playlist.tracks {
+            push(track);
+        }
+    }
+    if pairs.is_empty() {
         return;
     }
-    state.row_art_job.request(ids, |ids| {
-        ids.into_iter()
-            .map(|id| {
-                let decoded = store::cached_album_art(&id).and_then(|bytes| decode_art(&bytes));
-                (id, decoded)
-            })
+    state.row_art_job.request(pairs, |pairs| {
+        pairs
+            .into_iter()
+            .map(
+                |(id, thumbnail)| match ytmusic::fetch_album_art(&id, thumbnail.as_deref()) {
+                    Ok(bytes) => match decode_art(&bytes) {
+                        Some((w, h, rgba)) => (id, RowArtResult::Ready(w, h, rgba)),
+                        None => (id, RowArtResult::DecodeFailed),
+                    },
+                    Err(_) => (id, RowArtResult::FetchFailed),
+                },
+            )
             .collect()
     });
 }
 
 fn decode_art(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
-    let image = image::load_from_memory(bytes).ok()?.to_rgba8();
-    Some((image.width(), image.height(), image.into_raw()))
+    let image = image::load_from_memory(bytes).ok()?;
+    let image = if image.width() > 80 || image.height() > 80 {
+        image.resize(80, 80, image::imageops::FilterType::Triangle)
+    } else {
+        image
+    };
+    let rgba = image.to_rgba8();
+    Some((rgba.width(), rgba.height(), rgba.into_raw()))
 }
 
 fn on_key(state: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
@@ -850,6 +1037,7 @@ fn apply_action(state: &mut State, action: &str, tx: &mut Tx) {
         "stats" => state.nav = Nav::Stats as usize,
         "lyrics" => state.nav = Nav::Lyrics as usize,
         "ai_chat" => state.nav = Nav::Chat as usize,
+        "playlists_view" => state.nav = Nav::Playlists as usize,
         "help" => state.status = "Space play/pause · n next · b back · / search · l lyrics".into(),
         _ => {}
     }
@@ -917,9 +1105,7 @@ pub fn start_radio_search(state: &mut State) {
 pub fn start_youtube_radio(state: &mut State, video_id: String) {
     state.status = "Loading radio…".into();
     state.radio_tracks_job.request(video_id, |id| {
-        ytmusic::default_api()
-            .radio(&id)
-            .map_err(|e| e.to_string())
+        ytmusic::default_api().radio(&id).map_err(|e| e.to_string())
     });
 }
 
@@ -957,14 +1143,263 @@ fn seed_video_id(state: &State) -> Option<String> {
         .or_else(|| state.history_rows.first().map(|(t, _)| t.video_id.clone()))
 }
 
-pub fn play_playlist(state: &mut State, playlist_id: String) {
+pub fn start_playlist_detail(state: &mut State, playlist_id: String) {
     state.status = "Loading playlist…".into();
+    state.detail_for = Some(playlist_id.clone());
+    state.selected_playlist = None;
+    state.selected_is_local = false;
+    state.playlist_delete_armed = false;
     state.playlist_job.request(playlist_id, |id| {
         ytmusic::default_api()
             .playlist(&id)
-            .map(|p| p.tracks)
             .map_err(|e| e.to_string())
     });
+}
+
+pub fn select_local_playlist(state: &mut State, playlist_id: &str) {
+    if let Some(playlist) = state
+        .local_playlists
+        .iter()
+        .find(|playlist| playlist.playlist_id == playlist_id)
+        .cloned()
+    {
+        state.playlist_name_edit = TextEdit::new(&playlist.name);
+        state.selected_playlist = Some(playlist);
+        state.selected_is_local = true;
+        state.detail_for = None;
+        state.playlist_delete_armed = false;
+        state.status = "Playlist ready".into();
+    } else {
+        state.status = "Playlist not found".into();
+    }
+}
+
+pub fn close_playlist_detail(state: &mut State) {
+    state.selected_playlist = None;
+    state.selected_is_local = false;
+    state.detail_for = None;
+    state.playlist_delete_armed = false;
+    state.playlist_name_edit = TextEdit::new("");
+    state.playlist_add_edit = TextEdit::new("");
+}
+
+pub fn play_selected_playlist(state: &mut State) {
+    let Some(playlist) = state.selected_playlist.clone() else {
+        state.status = "Select a playlist first".into();
+        return;
+    };
+    if playlist.tracks.is_empty() {
+        state.status = "Playlist is empty".into();
+        return;
+    }
+    session::play_tracks(playlist.tracks, 0);
+    refresh_library(state);
+    state.status = "Playing playlist".into();
+}
+
+pub fn create_playlist(state: &mut State) {
+    let name = state.playlist_name_edit.text.trim().to_string();
+    if name.is_empty() {
+        state.status = "Enter a playlist name".into();
+        return;
+    }
+    match store::PlaylistsStore::open().create(&name) {
+        Ok(playlist) => {
+            refresh_library(state);
+            select_local_playlist(state, &playlist.playlist_id);
+            state.playlist_name_edit = TextEdit::new("");
+            state.status = format!("Created {}", playlist.name);
+        }
+        Err(err) => state.status = err.to_string(),
+    }
+}
+
+pub fn rename_selected(state: &mut State) {
+    let Some(id) = state
+        .selected_playlist
+        .as_ref()
+        .filter(|_| state.selected_is_local)
+        .map(|playlist| playlist.playlist_id.clone())
+    else {
+        state.status = "Open a local playlist to rename".into();
+        return;
+    };
+    let name = state.playlist_name_edit.text.trim().to_string();
+    if name.is_empty() {
+        state.status = "Enter a playlist name".into();
+        return;
+    }
+    match store::PlaylistsStore::open().rename(&id, &name) {
+        Ok(true) => {
+            refresh_library(state);
+            state.status = "Playlist renamed".into();
+        }
+        Ok(false) => state.status = "Playlist not found".into(),
+        Err(err) => state.status = err.to_string(),
+    }
+}
+
+pub fn delete_selected(state: &mut State) {
+    if !state.selected_is_local {
+        state.status = "Only local playlists can be deleted".into();
+        return;
+    }
+    if !state.playlist_delete_armed {
+        state.playlist_delete_armed = true;
+        state.status = "Press Confirm delete to remove this playlist".into();
+        return;
+    }
+    let Some(id) = state
+        .selected_playlist
+        .as_ref()
+        .map(|playlist| playlist.playlist_id.clone())
+    else {
+        return;
+    };
+    match store::PlaylistsStore::open().delete(&id) {
+        Ok(true) => {
+            close_playlist_detail(state);
+            refresh_library(state);
+            state.status = "Playlist deleted".into();
+        }
+        Ok(false) => state.status = "Playlist not found".into(),
+        Err(err) => state.status = err.to_string(),
+    }
+}
+
+pub fn add_track_to_selected(state: &mut State) {
+    if !state.selected_is_local {
+        state.status = "Open a local playlist to add tracks".into();
+        return;
+    }
+    let input = state.playlist_add_edit.text.trim().to_string();
+    let Some(video_id) = ymc_core::parse::parse_play_target_line(&input) else {
+        state.status = "Enter a video id or YouTube URL".into();
+        return;
+    };
+    state.status = "Adding track…".into();
+    state.add_track_job.request(video_id, |id| {
+        match ytmusic::InnertubeApi::new(store::AuthStore::open().cookie())
+            .and_then(|api| api.get_track(&id))
+        {
+            Ok(Some(track)) => Ok(track),
+            _ => ytmusic::fetch_track(&id).map_err(|e| e.to_string()),
+        }
+    });
+}
+
+fn add_fetched_track(state: &mut State, track: Track) {
+    let Some(id) = state
+        .selected_playlist
+        .as_ref()
+        .filter(|_| state.selected_is_local)
+        .map(|playlist| playlist.playlist_id.clone())
+    else {
+        state.status = "Open a local playlist to add tracks".into();
+        return;
+    };
+    match store::PlaylistsStore::open().add_track(&id, &track) {
+        Ok(true) => {
+            refresh_library(state);
+            state.playlist_add_edit = TextEdit::new("");
+            state.status = format!("Added {}", track.title);
+        }
+        Ok(false) => state.status = "Track already in playlist".into(),
+        Err(err) => state.status = err.to_string(),
+    }
+}
+
+pub fn remove_track_from_selected(state: &mut State, video_id: String) {
+    let Some(id) = state
+        .selected_playlist
+        .as_ref()
+        .filter(|_| state.selected_is_local)
+        .map(|playlist| playlist.playlist_id.clone())
+    else {
+        return;
+    };
+    match store::PlaylistsStore::open().remove_track(&id, &video_id) {
+        Ok(true) => {
+            refresh_library(state);
+            state.status = "Removed track".into();
+        }
+        Ok(false) => state.status = "Track not in playlist".into(),
+        Err(err) => state.status = err.to_string(),
+    }
+}
+
+pub fn import_playlist_url(state: &mut State) {
+    let url = state.playlist_url_edit.text.trim().to_string();
+    if url.is_empty() {
+        state.status = "Enter a playlist URL".into();
+        return;
+    }
+    let source = if url.contains("open.spotify.com") {
+        "spotify"
+    } else {
+        "youtube"
+    };
+    state.status = "Importing playlist…".into();
+    state
+        .import_job
+        .request((source.to_string(), url), |(source, url)| {
+            ytmusic::import_playlist(&source, &url, None).map_err(|e| e.to_string())
+        });
+}
+
+pub fn refresh_smart_playlists(state: &mut State) {
+    let entries = store::HistoryStore::open().load().unwrap_or_default();
+    let now = now_ms();
+    let mut playlists = store::PlaylistsStore::open().load().unwrap_or_default();
+    for rule in [
+        SmartRule::TopTracks7d,
+        SmartRule::TopTracksAll,
+        SmartRule::Rediscover,
+        SmartRule::TopArtistDeepDive,
+    ] {
+        let tracks = apply_smart_rule(&entries, rule, None, now);
+        playlists.retain(|playlist| playlist.playlist_id != rule.id());
+        playlists.push(Playlist {
+            playlist_id: rule.id().into(),
+            name: rule.id().replace('_', " "),
+            tracks,
+            ..Playlist::default()
+        });
+    }
+    match store::PlaylistsStore::open().save_all(&playlists) {
+        Ok(()) => {
+            refresh_library(state);
+            state.status = "Refreshed smart playlists".into();
+        }
+        Err(err) => state.status = err.to_string(),
+    }
+}
+
+pub fn start_library_playlists(state: &mut State) {
+    if !state.signed_in {
+        return;
+    }
+    state.library_job.request((), |_| {
+        ytmusic::InnertubeApi::new(store::AuthStore::open().cookie())
+            .and_then(|api| api.library_playlists())
+            .map_err(|e| e.to_string())
+    });
+}
+
+pub fn playlist_origin_label(id: &str) -> String {
+    if let Some(rule) = SmartRule::parse(id) {
+        return rule.id().replace('_', " ");
+    }
+    if id.starts_with("ai-") {
+        return "AI".into();
+    }
+    if id.starts_with("spotify-") {
+        return "Spotify".into();
+    }
+    if id.starts_with("local-") || id.chars().all(|c| c.is_ascii_digit()) {
+        return "Local".into();
+    }
+    "YouTube".into()
 }
 
 pub fn play_station(state: &mut State, station: RadioStation) {
@@ -1132,21 +1567,35 @@ mod tests {
 
     #[test]
     fn shell_renders_toolbar_sidebar_transport_and_queue() {
-        let mut rt = Runtime::new(State::default(), view::view, (1100.0, 720.0), Env::new(true, 2.0));
+        let mut rt = Runtime::new(
+            State::default(),
+            view::view,
+            (1100.0, 720.0),
+            Env::new(true, 2.0),
+        );
         rt.frame(0.0);
         assert!(rt.find("toolbar").is_some());
         assert!(rt.find("sidebar").is_some());
         assert!(rt.find("content").is_some());
         assert!(rt.find("transport").is_some());
         assert!(rt.find("queue-pane").is_some());
-        assert!(rt.find("home-recent").is_some() || rt.find("home-favorites").is_some() || rt.find("home-trending").is_some());
+        assert!(
+            rt.find("home-recent").is_some()
+                || rt.find("home-favorites").is_some()
+                || rt.find("home-trending").is_some()
+        );
         assert!(rt.find("seek").is_some());
         assert!(rt.find("progress").is_none());
     }
 
     #[test]
     fn tapping_search_nav_selects_search() {
-        let mut rt = Runtime::new(State::default(), view::view, (1100.0, 720.0), Env::new(true, 2.0));
+        let mut rt = Runtime::new(
+            State::default(),
+            view::view,
+            (1100.0, 720.0),
+            Env::new(true, 2.0),
+        );
         rt.frame(0.0);
         let (x, y) = rt.find("nav-search").expect("nav-search");
         rt.pointer_down(x, y);
@@ -1181,7 +1630,7 @@ mod tests {
     #[test]
     fn player_bar_stays_on_every_nav_with_long_lists() {
         let tracks: Vec<Track> = (0..200).map(|i| Track::from_id(format!("id{i}"))).collect();
-        for nav in 0..=10 {
+        for nav in 0..=11 {
             let mut state = State::default();
             state.nav = nav;
             state.results = tracks.clone();
@@ -1196,14 +1645,25 @@ mod tests {
                 .collect();
             let mut rt = Runtime::new(state, view::view, (1100.0, 720.0), Env::new(true, 2.0));
             rt.frame(0.0);
-            assert!(rt.find("transport").is_some(), "transport missing on nav {nav}");
-            assert!(rt.find("btn-play").is_some(), "btn-play missing on nav {nav}");
+            assert!(
+                rt.find("transport").is_some(),
+                "transport missing on nav {nav}"
+            );
+            assert!(
+                rt.find("btn-play").is_some(),
+                "btn-play missing on nav {nav}"
+            );
         }
     }
 
     #[test]
     fn tapping_queue_and_play_keys() {
-        let mut rt = Runtime::new(State::default(), view::view, (1100.0, 720.0), Env::new(true, 2.0));
+        let mut rt = Runtime::new(
+            State::default(),
+            view::view,
+            (1100.0, 720.0),
+            Env::new(true, 2.0),
+        );
         rt.frame(0.0);
         assert!(rt.find("btn-play").is_some());
         assert!(rt.find("btn-next").is_some());
@@ -1257,7 +1717,10 @@ mod tests {
         store.save().unwrap();
         let again = store::ConfigStore::open_at(&path).unwrap();
         assert_eq!(again.config.theme, "nord");
-        assert_eq!(again.config.extra.get("futureFlag"), Some(&serde_json::json!(true)));
+        assert_eq!(
+            again.config.extra.get("futureFlag"),
+            Some(&serde_json::json!(true))
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1279,5 +1742,37 @@ mod tests {
         recompute_stats(&mut state);
         assert_eq!(state.stats.total_plays, 2);
         assert_eq!(state.stats.listening_seconds, 120.0);
+    }
+
+    #[test]
+    fn playlists_nav_renders_list_and_local_detail() {
+        let mut state = State::default();
+        state.nav = Nav::Playlists as usize;
+        state.local_playlists = vec![Playlist {
+            playlist_id: "local-1".into(),
+            name: "Road trip".into(),
+            tracks: vec![Track::from_id("dQw4w9wgGcQ")],
+            ..Playlist::default()
+        }];
+        let mut rt = Runtime::new(state, view::view, (1100.0, 720.0), Env::new(true, 2.0));
+        rt.frame(0.0);
+        assert!(rt.find("nav-playlists").is_some());
+        assert!(rt.find("playlists-local").is_some());
+
+        let mut state = State::default();
+        state.nav = Nav::Playlists as usize;
+        state.local_playlists = vec![Playlist {
+            playlist_id: "local-1".into(),
+            name: "Road trip".into(),
+            tracks: vec![Track::from_id("dQw4w9wgGcQ")],
+            ..Playlist::default()
+        }];
+        state.selected_playlist = state.local_playlists.first().cloned();
+        state.selected_is_local = true;
+        let mut rt = Runtime::new(state, view::view, (1100.0, 720.0), Env::new(true, 2.0));
+        rt.frame(0.0);
+        assert!(rt.find("playlist-detail").is_some());
+        assert!(rt.find("playlist-play").is_some());
+        assert!(rt.find("queue-pane").is_some());
     }
 }

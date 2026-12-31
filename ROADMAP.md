@@ -12,6 +12,7 @@ GUI parity and polish for the Rust + Rune port. Playback, shared timestamps, Hom
 
 ## Done
 
+- [x] Playlist manager, real track thumbnails, and targeted GUI polish (Playlists nav, fetch-on-miss row art, list/detail CRUD, import, smart refresh, account library).
 - [x] GUI polish: richer track rows (thumb, duration, favorite, queue actions), single-seek player bar, collapsible sidebar and queue pane, paged lists, real History and Downloads rows, search filters, empty/loading states.
 - [x] Full Settings menu matching the CLI: playback, downloads, account and AI, mpv/proxy, backups, doctor, logs, and plugins, persisted through `config.json`.
 - [x] Proper app and tray icon reused from the TypeScript artwork, wired into the window, tray, `rune bundle`, Scoop, and WinGet.

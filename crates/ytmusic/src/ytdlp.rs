@@ -66,22 +66,44 @@ fn track_from_dump(value: &Value) -> Option<Track> {
     let thumbnail = value
         .get("thumbnail")
         .and_then(|v| v.as_str())
-        .map(|s| s.to_string());
-    Some(Track {
-        video_id,
-        title,
-        artists: if artist_name.is_empty() {
-            Vec::new()
-        } else {
-            vec![Artist {
-                artist_id: String::new(),
-                name: artist_name,
-            }]
-        },
-        album: None,
-        duration,
-        thumbnail,
-    })
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .or_else(|| {
+            value
+                .get("thumbnails")
+                .and_then(|v| v.as_array())
+                .and_then(|thumbs| thumbs.last())
+                .and_then(|thumb| thumb.get("url"))
+                .and_then(|url| url.as_str())
+                .filter(|url| !url.is_empty())
+                .map(|url| url.to_string())
+        });
+    Some(
+        Track {
+            video_id,
+            title,
+            artists: if artist_name.is_empty() {
+                Vec::new()
+            } else {
+                vec![Artist {
+                    artist_id: String::new(),
+                    name: artist_name,
+                }]
+            },
+            album: None,
+            duration,
+            thumbnail,
+        }
+        .normalize(),
+    )
+}
+
+pub fn fetch_track(video_id: &str) -> Result<Track, MusicError> {
+    let url = watch_url(video_id);
+    let raw = run_ytdlp(&["--dump-json", "--no-playlist", "--no-warnings", &url])?;
+    let value: Value = serde_json::from_str(raw.trim())?;
+    track_from_dump(&value)
+        .ok_or_else(|| MusicError::Message(format!("yt-dlp returned no track for {video_id}")))
 }
 
 fn parse_dump_lines(raw: &str) -> Vec<Track> {
