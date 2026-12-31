@@ -79,7 +79,7 @@ function Get-WorkspacePackageVersion([string]$CargoTomlPath) {
 function Set-WorkspacePackageVersion([string]$CargoTomlPath, [string]$NewVersion) {
     $raw = Read-Utf8Text $CargoTomlPath
     $nl = Get-NewLine $raw
-    $lines = $raw -split "`r?`n", -1
+    $lines = $raw -split "`r?`n"
     $inSection = $false
     $replaced = 0
     for ($i = 0; $i -lt $lines.Length; $i++) {
@@ -94,7 +94,7 @@ function Set-WorkspacePackageVersion([string]$CargoTomlPath, [string]$NewVersion
         }
     }
     if ($replaced -ne 1) {
-        throw "failed to replace [workspace.package] version in Cargo.toml"
+        throw "failed to replace [workspace.package] version in Cargo.toml (replaced $replaced)"
     }
     $text = [string]::Join($nl, $lines)
     if (-not $text.EndsWith($nl)) { $text += $nl }
