@@ -1,4 +1,4 @@
-use crate::{default_api, InnertubeApi, MusicError};
+use crate::{InnertubeApi, MusicError, default_api};
 use store::{AuthStore, ConfigStore};
 use ymc_core::parse::parse_playlist_id;
 use ymc_core::sync::{
@@ -27,7 +27,9 @@ pub fn pull_playlist(id_or_url: &str, name: Option<&str>) -> Result<Playlist, Mu
     } else {
         store.config.playlists.push(remote.clone());
     }
-    store.save().map_err(|e| MusicError::Message(e.to_string()))?;
+    store
+        .save()
+        .map_err(|e| MusicError::Message(e.to_string()))?;
     Ok(remote)
 }
 

@@ -69,8 +69,15 @@ pub fn search_radio_browser(query: &str) -> Result<Vec<RadioStation>, MusicError
     let mut stations = Vec::new();
     if let Some(arr) = json.as_array() {
         for item in arr {
-            let uuid = item.get("stationuuid").and_then(|v| v.as_str()).unwrap_or("");
-            let name = item.get("name").and_then(|v| v.as_str()).unwrap_or("").trim();
+            let uuid = item
+                .get("stationuuid")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let name = item
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
             let stream = item
                 .get("url_resolved")
                 .or_else(|| item.get("url"))
@@ -88,7 +95,10 @@ pub fn search_radio_browser(query: &str) -> Result<Vec<RadioStation>, MusicError
                     .get("country")
                     .and_then(|v| v.as_str())
                     .map(|s| s.to_string()),
-                genre: item.get("tags").and_then(|v| v.as_str()).map(|s| s.to_string()),
+                genre: item
+                    .get("tags")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string()),
                 source: Some("radio-browser".into()),
                 stationuuid: Some(uuid.to_string()),
             });

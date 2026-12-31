@@ -1,6 +1,6 @@
+use crate::StoreError;
 use crate::atomic::atomic_write;
 use crate::paths::sleep_file;
-use crate::StoreError;
 use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
 

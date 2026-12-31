@@ -1,11 +1,11 @@
 //! In-place repair of timestamps written as Unix epoch strings.
 
+use crate::StoreError;
 use crate::atomic::{atomic_write, backup_rotate};
 use crate::paths::{
     config_dir, credentials_file, downloads_index_file, favorites_file, history_file,
     player_state_file, snapshots_file,
 };
-use crate::StoreError;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use ymc_core::timestamps::normalize_timestamp_value;

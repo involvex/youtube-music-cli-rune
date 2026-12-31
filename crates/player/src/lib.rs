@@ -12,8 +12,8 @@ pub use desktop::{media_keys_supported, notify, set_now_playing, start_desktop_i
 
 pub use sleep::SleepTimer;
 
-pub use mpv_path::{resolve_mpv, MpvResolveError, ResolvedMpv};
-pub use session::{set_url_transform, PlayerEvent, PlayerSession, SessionSnapshot};
+pub use mpv_path::{MpvResolveError, ResolvedMpv, resolve_mpv};
+pub use session::{PlayerEvent, PlayerSession, SessionSnapshot, set_url_transform};
 
 use thiserror::Error;
 

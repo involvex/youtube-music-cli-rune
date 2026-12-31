@@ -1,5 +1,5 @@
-use crate::cookies::{parse_cookies_file, parse_netscape_cookies};
 use crate::MusicError;
+use crate::cookies::{parse_cookies_file, parse_netscape_cookies};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -41,10 +41,14 @@ fn extract_via_ytdlp(browser: &str) -> Option<String> {
         "--no-warnings",
         "https://www.youtube.com",
     ];
-    let _ = Command::new(if cfg!(windows) { "yt-dlp.exe" } else { "yt-dlp" })
-        .args(args)
-        .output()
-        .or_else(|_| Command::new("yt-dlp").args(args).output());
+    let _ = Command::new(if cfg!(windows) {
+        "yt-dlp.exe"
+    } else {
+        "yt-dlp"
+    })
+    .args(args)
+    .output()
+    .or_else(|_| Command::new("yt-dlp").args(args).output());
     let cookie = parse_cookies_file(tmp.to_str()?).or_else(|| {
         std::fs::read_to_string(&tmp)
             .ok()
@@ -82,11 +86,9 @@ fn extract_via_sqlite(browser: &str) -> Option<String> {
 
 #[cfg(windows)]
 fn read_cookie_db(copy: &Path, original: &Path) -> Option<String> {
-    let conn = rusqlite::Connection::open_with_flags(
-        copy,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .ok()?;
+    let conn =
+        rusqlite::Connection::open_with_flags(copy, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .ok()?;
     let mut stmt = conn
         .prepare(
             "SELECT name, value, encrypted_value, host_key, path, is_secure, expires_utc FROM cookies WHERE host_key LIKE '%youtube%' OR host_key LIKE '%google%'",
@@ -131,17 +133,14 @@ fn read_cookie_db(copy: &Path, original: &Path) -> Option<String> {
 
 #[cfg(windows)]
 fn chromium_master_key(cookie_db: &Path) -> Option<Vec<u8>> {
-    let local_state = cookie_db
-        .parent()?
-        .parent()?
-        .parent()?
-        .join("Local State");
+    let local_state = cookie_db.parent()?.parent()?.parent()?.join("Local State");
     let raw = std::fs::read_to_string(local_state).ok()?;
     let json: serde_json::Value = serde_json::from_str(&raw).ok()?;
     let b64 = json
         .pointer("/os_crypt/encrypted_key")
         .and_then(|v| v.as_str())?;
-    let mut decoded = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b64).ok()?;
+    let mut decoded =
+        base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b64).ok()?;
     if decoded.starts_with(b"DPAPI") {
         decoded.drain(..5);
     }
@@ -165,8 +164,8 @@ fn decrypt_chromium_value(encrypted: &[u8], master: &[u8]) -> Option<String> {
 
 #[cfg(windows)]
 fn dpapi_unprotect(data: &[u8]) -> Option<Vec<u8>> {
-    use windows::Win32::Foundation::{LocalFree, HLOCAL};
-    use windows::Win32::Security::Cryptography::{CryptUnprotectData, CRYPT_INTEGER_BLOB};
+    use windows::Win32::Foundation::{HLOCAL, LocalFree};
+    use windows::Win32::Security::Cryptography::{CRYPT_INTEGER_BLOB, CryptUnprotectData};
     unsafe {
         let mut input = CRYPT_INTEGER_BLOB {
             cbData: data.len() as u32,

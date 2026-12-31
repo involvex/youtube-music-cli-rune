@@ -1,4 +1,4 @@
-use crate::smart::{aggregate_history, HistoryEntry};
+use crate::smart::{HistoryEntry, aggregate_history};
 use crate::timestamps::parse_timestamp_ms;
 use crate::types::Track;
 use std::collections::HashMap;
@@ -46,7 +46,11 @@ pub fn compute_stats_since(entries: &[HistoryEntry], since_ms: Option<i64>) -> L
         total_plays: filtered.len(),
         unique_tracks: aggs.len(),
         listening_seconds,
-        top_tracks: aggs.iter().take(10).map(|a| (a.track.clone(), a.play_count)).collect(),
+        top_tracks: aggs
+            .iter()
+            .take(10)
+            .map(|a| (a.track.clone(), a.play_count))
+            .collect(),
         top_artists,
     }
 }

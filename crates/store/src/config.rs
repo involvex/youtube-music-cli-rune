@@ -1,6 +1,6 @@
+use crate::StoreError;
 use crate::atomic::{atomic_write, backup_rotate};
 use crate::paths::{config_dir, config_file};
-use crate::StoreError;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -181,7 +181,10 @@ mod tests {
         let store = ConfigStore::open_at(&path).unwrap();
         assert_eq!(store.config.theme, "matrix");
         assert_eq!(store.config.volume, 42.0);
-        assert_eq!(store.config.extra.get("futureFlag"), Some(&Value::Bool(true)));
+        assert_eq!(
+            store.config.extra.get("futureFlag"),
+            Some(&Value::Bool(true))
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 }

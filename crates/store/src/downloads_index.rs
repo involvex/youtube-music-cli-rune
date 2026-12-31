@@ -1,6 +1,6 @@
+use crate::StoreError;
 use crate::atomic::atomic_write;
 use crate::paths::downloads_index_file;
-use crate::StoreError;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use ymc_core::types::Track;
@@ -10,7 +10,10 @@ use ymc_core::types::Track;
 pub struct DownloadEntry {
     pub track: Track,
     pub path: String,
-    #[serde(default, deserialize_with = "ymc_core::timestamps::deserialize_timestamp")]
+    #[serde(
+        default,
+        deserialize_with = "ymc_core::timestamps::deserialize_timestamp"
+    )]
     pub downloaded_at: String,
 }
 

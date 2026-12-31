@@ -1,11 +1,15 @@
 use crate::MusicError;
 use serde_json::Value;
-use ymc_core::lyrics::{clean_track_name, parse_lrc, LyricLine, LyricWord, Lyrics};
+use ymc_core::lyrics::{LyricLine, LyricWord, Lyrics, clean_track_name, parse_lrc};
 
 const MUSIXMATCH_BASE: &str = "https://apic-desktop.musixmatch.com/ws/1.1";
 const APP_ID: &str = "web-desktop-app-v1.0";
 
-pub fn fetch_lyrics(title: &str, artist: &str, duration: Option<f64>) -> Result<Lyrics, MusicError> {
+pub fn fetch_lyrics(
+    title: &str,
+    artist: &str,
+    duration: Option<f64>,
+) -> Result<Lyrics, MusicError> {
     let cleaned = clean_track_name(title, artist);
     if let Ok(rich) = fetch_musixmatch(&cleaned, artist, duration) {
         if rich.synced.as_ref().is_some_and(|l| !l.is_empty()) {
@@ -44,7 +48,11 @@ fn fetch_lrclib(title: &str, artist: &str, duration: Option<f64>) -> Result<Lyri
     Ok(Lyrics { synced, plain })
 }
 
-fn fetch_musixmatch(title: &str, artist: &str, duration: Option<f64>) -> Result<Lyrics, MusicError> {
+fn fetch_musixmatch(
+    title: &str,
+    artist: &str,
+    duration: Option<f64>,
+) -> Result<Lyrics, MusicError> {
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(10))
         .user_agent("Mozilla/5.0")
@@ -96,7 +104,11 @@ fn parse_richsync(raw: &str) -> Vec<LyricLine> {
     for item in items {
         let start = item.get("ts").and_then(|v| v.as_f64()).unwrap_or(0.0);
         let end = item.get("te").and_then(|v| v.as_f64());
-        let text = item.get("x").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let text = item
+            .get("x")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
         let mut words = Vec::new();
         if let Some(list) = item.get("l").and_then(|v| v.as_array()) {
             for word in list {

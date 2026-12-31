@@ -1,5 +1,5 @@
 use crate::PlayerError;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::time::{Duration, Instant};
 
@@ -91,7 +91,9 @@ impl IpcClient {
             if value.get("event").is_some() {
                 continue;
             }
-            if value.get("error").is_some() || value.get("request_id").is_some() || value.get("data").is_some()
+            if value.get("error").is_some()
+                || value.get("request_id").is_some()
+                || value.get("data").is_some()
             {
                 return Ok(value);
             }
@@ -110,7 +112,12 @@ impl IpcClient {
 
     pub fn loadfile(&mut self, url: &str, start: Option<f64>) -> Result<(), PlayerError> {
         if let Some(offset) = start.filter(|s| *s > 0.5) {
-            self.command(json!(["loadfile", url, "replace", format!("start={offset}")]))?;
+            self.command(json!([
+                "loadfile",
+                url,
+                "replace",
+                format!("start={offset}")
+            ]))?;
         } else {
             self.command(json!(["loadfile", url, "replace"]))?;
         }

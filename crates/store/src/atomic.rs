@@ -26,13 +26,17 @@ pub fn backup_rotate(path: &Path, keep: usize) -> io::Result<Option<PathBuf>> {
         .unwrap_or(0);
     let backup = path.with_file_name(format!(
         "{}.bak.{stamp}",
-        path.file_name().and_then(|n| n.to_str()).unwrap_or("config.json")
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("config.json")
     ));
     fs::copy(path, &backup)?;
     if let Some(parent) = path.parent() {
         let prefix = format!(
             "{}.bak.",
-            path.file_name().and_then(|n| n.to_str()).unwrap_or("config.json")
+            path.file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("config.json")
         );
         let mut backups: Vec<_> = fs::read_dir(parent)?
             .filter_map(|e| e.ok())

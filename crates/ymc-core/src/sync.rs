@@ -54,9 +54,21 @@ pub fn diff_playlist_membership(
     local_ids: &[String],
     remote_ids: &[String],
 ) -> PlaylistMembershipDiff {
-    let baseline: HashSet<_> = baseline_ids.iter().filter(|id| !id.is_empty()).cloned().collect();
-    let local: HashSet<_> = local_ids.iter().filter(|id| !id.is_empty()).cloned().collect();
-    let remote: HashSet<_> = remote_ids.iter().filter(|id| !id.is_empty()).cloned().collect();
+    let baseline: HashSet<_> = baseline_ids
+        .iter()
+        .filter(|id| !id.is_empty())
+        .cloned()
+        .collect();
+    let local: HashSet<_> = local_ids
+        .iter()
+        .filter(|id| !id.is_empty())
+        .cloned()
+        .collect();
+    let remote: HashSet<_> = remote_ids
+        .iter()
+        .filter(|id| !id.is_empty())
+        .cloned()
+        .collect();
     PlaylistMembershipDiff {
         local_adds: local.difference(&baseline).cloned().collect(),
         local_removes: baseline.difference(&local).cloned().collect(),

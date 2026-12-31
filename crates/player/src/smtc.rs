@@ -3,7 +3,6 @@
 #![cfg(windows)]
 
 use std::sync::{Mutex, OnceLock};
-use windows::core::{factory, HSTRING};
 use windows::Media::{
     MediaPlaybackStatus, SystemMediaTransportControls, SystemMediaTransportControlsButton,
     SystemMediaTransportControlsButtonPressedEventArgs,
@@ -11,6 +10,7 @@ use windows::Media::{
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::WinRT::ISystemMediaTransportControlsInterop;
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetForegroundWindow};
+use windows::core::{HSTRING, factory};
 
 fn cell() -> &'static Mutex<Option<SystemMediaTransportControls>> {
     static CELL: OnceLock<Mutex<Option<SystemMediaTransportControls>>> = OnceLock::new();

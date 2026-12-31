@@ -1,9 +1,9 @@
 use boa_engine::native_function::NativeFunction;
-use boa_engine::{js_string, Context, JsNativeError, JsResult, JsValue, Source};
+use boa_engine::{Context, JsNativeError, JsResult, JsValue, Source, js_string};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::path::{Component, Path, PathBuf};
-use store::{config_dir, plugins_state_file, ConfigStore};
+use store::{ConfigStore, config_dir, plugins_state_file};
 use thiserror::Error;
 use ymc_core::types::{RepeatMode, Track};
 
@@ -240,12 +240,20 @@ pub fn install_plugin(source: &str) -> Result<String, PluginError> {
     } else if is_safe_plugin_id(source) {
         DEFAULT_PLUGIN_REPO.to_string()
     } else {
-        return Err(PluginError::Message(format!("invalid plugin source {source}")));
+        return Err(PluginError::Message(format!(
+            "invalid plugin source {source}"
+        )));
     };
     let tmp = std::env::temp_dir().join(format!("ymc-plugin-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     let status = std::process::Command::new("git")
-        .args(["clone", "--depth", "1", &url, tmp.to_string_lossy().as_ref()])
+        .args([
+            "clone",
+            "--depth",
+            "1",
+            &url,
+            tmp.to_string_lossy().as_ref(),
+        ])
         .status()
         .map_err(|e| PluginError::Message(e.to_string()))?;
     if !status.success() {
@@ -366,7 +374,10 @@ fn eval_plugin(manifest: &PluginManifest, dir: &Path, source: &str) -> Result<St
     )
 }
 
-fn with_runtime<T>(runtime: PluginRuntime, f: impl FnOnce() -> Result<T, PluginError>) -> Result<T, PluginError> {
+fn with_runtime<T>(
+    runtime: PluginRuntime,
+    f: impl FnOnce() -> Result<T, PluginError>,
+) -> Result<T, PluginError> {
     RUNTIME.with(|slot| *slot.borrow_mut() = Some(runtime));
     let result = f();
     RUNTIME.with(|slot| *slot.borrow_mut() = None);
@@ -576,7 +587,10 @@ fn register_host(context: &mut Context) -> Result<(), PluginError> {
         NativeFunction::from_copy_closure(|_this, _args, ctx| {
             require_perm("player")?;
             match session().snapshot().current {
-                Some(track) => json_value(serde_json::to_value(track).unwrap_or(serde_json::Value::Null), ctx),
+                Some(track) => json_value(
+                    serde_json::to_value(track).unwrap_or(serde_json::Value::Null),
+                    ctx,
+                ),
                 None => Ok(JsValue::null()),
             }
         }),
@@ -957,7 +971,11 @@ mod tests {
         )
         .unwrap();
         assert!(written.contains("hello:matrix"));
-        let escaped = eval_plugin(&manifest, &dir, "host.filesystem.readFile('../plugin.json');");
+        let escaped = eval_plugin(
+            &manifest,
+            &dir,
+            "host.filesystem.readFile('../plugin.json');",
+        );
         assert!(escaped.is_err());
         let _ = std::fs::remove_dir_all(dir);
     }

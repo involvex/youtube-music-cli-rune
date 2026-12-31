@@ -1,15 +1,15 @@
-use crate::ipc::{ipc_path, IpcClient};
 use crate::PlayerError;
+use crate::ipc::{IpcClient, ipc_path};
 use serde_json::Value;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use store::{Config, PersistedPlayerState, PlayerStateStore};
-use ymc_core::mpv_args::{build_mpv_args, MpvArgsOptions};
+use ymc_core::mpv_args::{MpvArgsOptions, build_mpv_args};
 use ymc_core::parse::watch_url;
 use ymc_core::playback_order::{
-    advance_in_playback_order, previous_in_playback_order, resolve_playback_order,
-    PlaybackAdvanceInput,
+    PlaybackAdvanceInput, advance_in_playback_order, previous_in_playback_order,
+    resolve_playback_order,
 };
 use ymc_core::seek::next_seek_position;
 use ymc_core::types::{RepeatMode, Track};
@@ -248,9 +248,8 @@ impl PlayerSession {
             mpv_extra_args: inner.config.mpv_extra_args.clone(),
         };
         let args = build_mpv_args(&path, &options);
-        let resolved = crate::mpv_path::resolve_mpv(&inner.config).map_err(|e| {
-            PlayerError::Message(e.to_string())
-        })?;
+        let resolved = crate::mpv_path::resolve_mpv(&inner.config)
+            .map_err(|e| PlayerError::Message(e.to_string()))?;
         let mut cmd = if resolved.via_cmd {
             let mut cmd = Command::new("cmd");
             cmd.arg("/C").arg(&resolved.path);
@@ -320,11 +319,7 @@ impl PlayerSession {
 
     pub fn toggle_pause(&self) -> Result<(), PlayerError> {
         let paused = self.inner.lock().expect("player").paused;
-        if paused {
-            self.resume()
-        } else {
-            self.pause()
-        }
+        if paused { self.resume() } else { self.pause() }
     }
 
     fn ensure_attached(&self) -> Result<(), PlayerError> {

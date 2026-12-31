@@ -64,11 +64,13 @@ pub fn aggregate_history(entries: &[HistoryEntry], since_ms: Option<i64>) -> Vec
                 continue;
             }
         }
-        let slot = by_id.entry(entry.track.video_id.clone()).or_insert(TrackAggregate {
-            track: entry.track.clone(),
-            play_count: 0,
-            last_played_at: entry.played_at.clone(),
-        });
+        let slot = by_id
+            .entry(entry.track.video_id.clone())
+            .or_insert(TrackAggregate {
+                track: entry.track.clone(),
+                play_count: 0,
+                last_played_at: entry.played_at.clone(),
+            });
         slot.play_count += 1;
         if entry.played_at > slot.last_played_at {
             slot.last_played_at = entry.played_at.clone();
@@ -84,7 +86,12 @@ fn parse_iso_ms(raw: &str) -> Option<i64> {
     crate::timestamps::parse_timestamp_ms(raw)
 }
 
-pub fn apply_smart_rule(entries: &[HistoryEntry], rule: SmartRule, limit: Option<usize>, now_ms: i64) -> Vec<Track> {
+pub fn apply_smart_rule(
+    entries: &[HistoryEntry],
+    rule: SmartRule,
+    limit: Option<usize>,
+    now_ms: i64,
+) -> Vec<Track> {
     let limit = limit.unwrap_or_else(|| rule.default_limit()).max(1);
     match rule {
         SmartRule::TopTracks7d => aggregate_history(entries, Some(now_ms - 7 * 86_400_000))

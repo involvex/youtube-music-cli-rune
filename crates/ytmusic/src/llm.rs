@@ -1,5 +1,5 @@
-use crate::{default_api, MusicError};
-use serde_json::{json, Value};
+use crate::{MusicError, default_api};
+use serde_json::{Value, json};
 use store::{ConfigStore, HistoryStore};
 use ymc_core::types::Track;
 
@@ -22,20 +22,28 @@ pub fn execute_tool(name: &str, args: &Value) -> Result<Value, MusicError> {
             Ok(json!(songs.into_iter().take(limit).collect::<Vec<_>>()))
         }
         "get_playlist" => {
-            let id = args.get("playlistId").and_then(|v| v.as_str()).unwrap_or("");
+            let id = args
+                .get("playlistId")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
             Ok(json!(default_api().playlist(id)?))
         }
         "get_suggestions" => {
             let id = args.get("videoId").and_then(|v| v.as_str()).unwrap_or("");
             Ok(json!(default_api().suggestions(id)?))
         }
-        "get_user_favorites" => Ok(json!(store::FavoritesStore::open().load().unwrap_or_default())),
+        "get_user_favorites" => Ok(json!(
+            store::FavoritesStore::open().load().unwrap_or_default()
+        )),
         "generate_playlist" => {
             let description = args
                 .get("description")
                 .and_then(|v| v.as_str())
                 .unwrap_or("music");
-            let count = args.get("trackCount").and_then(|v| v.as_u64()).unwrap_or(20) as usize;
+            let count = args
+                .get("trackCount")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(20) as usize;
             let tracks = generate_ai_playlist(description, count)?;
             Ok(json!(tracks))
         }
@@ -49,12 +57,18 @@ pub fn generate_ai_playlist(description: &str, count: usize) -> Result<Vec<Track
     if tracks.len() < count {
         let history = HistoryStore::open().load().unwrap_or_default();
         if let Some(entry) = history.first() {
-            tracks.extend(default_api().suggestions(&entry.track.video_id).unwrap_or_default());
+            tracks.extend(
+                default_api()
+                    .suggestions(&entry.track.video_id)
+                    .unwrap_or_default(),
+            );
         }
     }
     tracks.truncate(count);
     if tracks.is_empty() {
-        return Err(MusicError::Message("no tracks found for that description".into()));
+        return Err(MusicError::Message(
+            "no tracks found for that description".into(),
+        ));
     }
     let mut store = ConfigStore::open().map_err(|e| MusicError::Message(e.to_string()))?;
     store.config.playlists.push(ymc_core::types::Playlist {
@@ -139,11 +153,20 @@ fn openai_chat(
         .json(&body)
         .send()?
         .json()?;
-    if let Some(calls) = resp.pointer("/choices/0/message/tool_calls").and_then(|v| v.as_array()) {
+    if let Some(calls) = resp
+        .pointer("/choices/0/message/tool_calls")
+        .and_then(|v| v.as_array())
+    {
         let mut notes = Vec::new();
         for call in calls {
-            let name = call.pointer("/function/name").and_then(|v| v.as_str()).unwrap_or("");
-            let raw_args = call.pointer("/function/arguments").and_then(|v| v.as_str()).unwrap_or("{}");
+            let name = call
+                .pointer("/function/name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let raw_args = call
+                .pointer("/function/arguments")
+                .and_then(|v| v.as_str())
+                .unwrap_or("{}");
             let args: Value = serde_json::from_str(raw_args).unwrap_or(json!({}));
             notes.push(format!("{name}: {}", execute_tool(name, &args)?));
         }
@@ -157,7 +180,8 @@ fn openai_chat(
 }
 
 fn gemini_chat(prompt: &str, api_key: &str) -> Result<String, MusicError> {
-    let url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent";
+    let url =
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent";
     let body = json!({
         "contents": [{"parts":[{"text": prompt}]}]
     });

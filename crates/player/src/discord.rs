@@ -53,7 +53,11 @@ fn ensure_connected() -> Result<(), ()> {
         } else {
             format!("/tmp/discord-ipc-{i}")
         };
-        if let Ok(mut file) = std::fs::OpenOptions::new().read(true).write(true).open(&path) {
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&path)
+        {
             let handshake = serde_json::json!({"v":1,"client_id": CLIENT_ID}).to_string();
             if write_frame(&mut file, 0, &handshake).is_ok() {
                 *slot = Some(file);
