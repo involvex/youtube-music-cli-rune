@@ -3,8 +3,8 @@
 `ymc` is one binary with three modes:
 
 - **No subcommand** → the desktop GUI.
-- **A subcommand** (first argument) → headless CLI commands; playback runs in a detached
-  mpv session that other `ymc` invocations can control.
+- **A subcommand** (after any leading global flags) → headless CLI commands; playback runs
+  in a detached mpv session that other `ymc` invocations can control.
 - **`--web-only`** → only the web companion server (no GUI).
   **`--web`** → GUI plus web companion side by side.
 
@@ -12,15 +12,12 @@ Every command below was verified against `src/cli.rs` and the `--help` output of
 v0.3.20 release binary. Exit codes: `0` success, `1` runtime error (message on stderr),
 `2` argument parse error. `ymc doctor` exits `1` when a check fails.
 
-> **v0.3.20 quirk — global flags:** the playback flags `-v/--volume`, `-s/--shuffle`,
-> `-r/--repeat`, `-t/--theme`, `-c/--continue`, and `--stdin` are defined as top-level
-> options, but headless mode is detected from the **first** argument only. Putting one of
-> them before the subcommand (e.g. `ymc -v 80 play <id>`) therefore opens the GUI instead
-> of running the command, and putting one after the subcommand is a parse error
-> (`ymc play -v 80` → exit `2`). In v0.3.20, set volume/shuffle/repeat/theme in the GUI
-> Settings or in `config.json` (see [configuration.md](configuration.md)) instead of via
-> these flags. The same first-argument rule means an **unknown** first argument (a typo'd
-> command) opens the GUI rather than printing an error.
+> **Global flags:** `-v/--volume`, `-s/--shuffle`, `-r/--repeat`, `-t/--theme`,
+> `-c/--continue`, and `--stdin` are top-level options. Put them **before** the
+> subcommand (`ymc -v 80 play <id>`). Flags-only invocations (`ymc --volume 80`) still
+> open the GUI. Putting a global flag after the subcommand is a parse error
+> (`ymc play -v 80` → exit `2`). An **unknown** command (a typo such as `ymc serach`)
+> still opens the GUI rather than printing an error.
 
 Run `ymc <command> --help` for the terse built-in help of any command.
 
@@ -30,17 +27,17 @@ Shown by `ymc --help`:
 
 | Option                  | Meaning                                                        |
 | ----------------------- | -------------------------------------------------------------- |
-| `-v, --volume <VOLUME>` | Playback volume (see quirk above)                              |
-| `-s, --shuffle`         | Shuffle on for `play` (see quirk above)                        |
-| `-r, --repeat <REPEAT>` | `off`, `all`, or `one` for `play` (see quirk above)            |
-| `-t, --theme <THEME>`   | Theme name saved to `config.json` by `play` (see quirk above)  |
+| `-v, --volume <VOLUME>` | Playback volume (place before the subcommand)                  |
+| `-s, --shuffle`         | Shuffle on for `play` (place before the subcommand)            |
+| `-r, --repeat <REPEAT>` | `off`, `all`, or `one` for `play` (place before the subcommand)|
+| `-t, --theme <THEME>`   | Theme name saved to `config.json` by `play` (before subcommand)|
 | `--web`                 | Also start the web companion next to the GUI                   |
 | `--web-only`            | Start only the web companion (headless)                        |
 | `--web-auth <TOKEN>`    | Require this bearer token for web-companion WebSocket clients  |
 | `--host <HOST>`         | Web companion bind host (default `0.0.0.0`)                    |
 | `--port <PORT>`         | Web companion port (default `3000`)                            |
-| `--stdin`               | Read play/download targets from stdin (see quirk above)        |
-| `-c, --continue`        | Resume playback instead of starting `TARGET` (see quirk above) |
+| `--stdin`               | Read play/download targets from stdin (place before subcommand)|
+| `-c, --continue`        | Resume playback instead of starting `TARGET` (before subcommand)|
 | `-h, --help`            | Print help                                                     |
 | `-V, --version`         | Print version (`ymc 0.3.20`)                                   |
 
@@ -72,7 +69,7 @@ ymc play                                         # resume the previous session
 
 - `TARGET` may be a video ID/URL, a playlist ID/URL, or free text (first search result
   is played). With no target — or `-c/--continue` — the previous session resumes.
-- With `--stdin` (top-level flag; subject to the quirk above) targets are read from
+- With `--stdin` (top-level flag; put it before `play`) targets are read from
   stdin, one per line/URL.
 
 ### `pause` / `resume` / `skip` / `back`

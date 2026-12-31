@@ -67,15 +67,15 @@ that folder is not on your `PATH` — add it, restart the terminal, then confirm
 
 ## The GUI opens instead of running my command
 
-In v0.3.20, headless mode is decided by the **first** argument only:
+Headless mode skips leading global flags, then looks for a known subcommand:
 
-- `ymc -v 80 play <id>` opens the GUI (the CLI never sees `-v`/`play`).
+- `ymc -v 80 play <id>` runs headless `play` with volume 80.
+- `ymc --volume 80` with no subcommand still opens the GUI.
 - `ymc play -v 80` fails with a parse error (exit `2`): "unexpected argument '-v'".
-- A typo'd command such as `ymc serach` also opens the GUI instead of erroring.
+  Put global flags before the subcommand.
+- A typo'd command such as `ymc serach` still opens the GUI instead of erroring.
 
-Workaround: run the plain subcommand (`ymc play <id>`, `ymc search ...`) and set
-volume/shuffle/repeat/theme in the GUI Settings or in `config.json`. Details:
-[cli.md](cli.md#global-options).
+Details: [cli.md](cli.md#global-options).
 
 ## Nothing plays / playback is silent
 
