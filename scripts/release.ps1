@@ -106,9 +106,12 @@ function Get-RemoteWebUrl([string]$RemoteName) {
     if ($url -match '^git@([^:]+):(.+?)(?:\.git)?$') {
         return "https://$($Matches[1])/$($Matches[2])"
     }
-    $url = $url -replace '\.git$', ''
-    $url = $url -replace '^http://', 'https://'
-    return $url
+    if ($url -match '^https?://') {
+        $url = $url -replace '^https?://[^/]*@', 'https://'
+        $url = $url -replace '\.git$', ''
+        return $url
+    }
+    return $null
 }
 
 function Get-ChangelogSubjects([string]$PrevTag) {
@@ -407,7 +410,11 @@ Invoke-Git push $Remote $tagName | Out-Null
 $web = Get-RemoteWebUrl $Remote
 Write-Host ""
 Write-Host "Pushed $Branch and $tagName."
-Write-Host "Release workflow: $web/actions"
+if ($web) {
+    Write-Host "Release workflow: $web/actions"
+} else {
+    Write-Host "Release workflow: tag push to $Remote ($tagName)"
+}
 Write-Host ""
 Write-Host "WARNING: Scoop/WinGet SHA256 hashes were left unchanged."
 Write-Host "After $tagName publishes SHA256SUMS.txt, pin the hash in both packaging manifests"
