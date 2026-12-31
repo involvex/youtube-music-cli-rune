@@ -240,6 +240,7 @@ impl PlayerSession {
             audio_normalization: inner.config.audio_normalization,
             volume_fade_duration: inner.config.volume_fade_duration,
             equalizer_preset: inner.config.equalizer_preset.clone(),
+            stream_quality: inner.config.stream_quality.clone(),
             proxy: inner.config.proxy.clone(),
             cookies_file: inner.config.cookies_file.clone(),
             cookies_from_browser: inner.config.cookies_from_browser.clone(),

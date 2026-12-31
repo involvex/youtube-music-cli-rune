@@ -7,6 +7,7 @@ pub struct MpvArgsOptions {
     pub audio_normalization: Option<bool>,
     pub volume_fade_duration: Option<f32>,
     pub equalizer_preset: Option<String>,
+    pub stream_quality: Option<String>,
     pub proxy: Option<String>,
     pub cookies_file: Option<String>,
     pub cookies_from_browser: Option<String>,
@@ -18,8 +19,18 @@ pub fn clamp_playback_speed(value: Option<f32>) -> f32 {
     value.unwrap_or(1.0).clamp(0.25, 4.0)
 }
 
-fn eq_filters(preset: &str) -> &'static [&'static str] {
+pub fn canonical_equalizer_preset(preset: &str) -> &str {
     match preset {
+        "bass" | "bass_boost" => "bass_boost",
+        "treble" | "bright" => "bright",
+        "vocal" => "vocal",
+        "warm" => "warm",
+        _ => "flat",
+    }
+}
+
+fn eq_filters(preset: &str) -> &'static [&'static str] {
+    match canonical_equalizer_preset(preset) {
         "bass_boost" => &["equalizer=f=60:width_type=o:width=2:g=5"],
         "vocal" => &["equalizer=f=2500:width_type=o:width=2:g=3"],
         "bright" => &[
@@ -28,6 +39,14 @@ fn eq_filters(preset: &str) -> &'static [&'static str] {
         ],
         "warm" => &["equalizer=f=200:width_type=o:width=2:g=3"],
         _ => &[],
+    }
+}
+
+pub fn ytdl_format_for_quality(quality: Option<&str>) -> &'static str {
+    match quality.unwrap_or("high") {
+        "low" => "bestaudio[abr<=64]/bestaudio/best",
+        "medium" => "bestaudio[abr<=128]/bestaudio/best",
+        _ => "bestaudio/best",
     }
 }
 
@@ -135,7 +154,11 @@ pub fn build_mpv_args(ipc_path: &str, options: &MpvArgsOptions) -> Vec<String> {
         "--network-timeout=10".into(),
         format!(
             "--gapless-audio={}",
-            if crossfade > 0.0 || gapless { "yes" } else { "no" }
+            if crossfade > 0.0 || gapless {
+                "yes"
+            } else {
+                "no"
+            }
         ),
         "--load-scripts=no".into(),
         "--idle=yes".into(),
@@ -143,6 +166,10 @@ pub fn build_mpv_args(ipc_path: &str, options: &MpvArgsOptions) -> Vec<String> {
     if !filters.is_empty() {
         args.push(format!("--af={}", filters.join(",")));
     }
+    args.push(format!(
+        "--ytdl-format={}",
+        ytdl_format_for_quality(options.stream_quality.as_deref())
+    ));
     if let Some(proxy) = options.proxy.as_deref().filter(|p| !p.is_empty()) {
         args.push(format!("--http-proxy={proxy}"));
     }
@@ -260,9 +287,10 @@ mod tests {
                 ..MpvArgsOptions::default()
             },
         );
-        assert!(args
-            .iter()
-            .any(|a| a == "--ytdl-raw-options-append=cookies=C:/cookies.txt"));
+        assert!(
+            args.iter()
+                .any(|a| a == "--ytdl-raw-options-append=cookies=C:/cookies.txt")
+        );
         assert!(!args.iter().any(|a| a.contains("cookies-from-browser")));
     }
 
@@ -276,9 +304,10 @@ mod tests {
                 ..MpvArgsOptions::default()
             },
         );
-        assert!(args
-            .iter()
-            .any(|a| a == "--ytdl-raw-options-append=cookies-from-browser=edge"));
+        assert!(
+            args.iter()
+                .any(|a| a == "--ytdl-raw-options-append=cookies-from-browser=edge")
+        );
     }
 
     #[test]
@@ -316,5 +345,59 @@ mod tests {
         assert!(is_youtube_bot_check(
             "ERROR: Sign in to confirm you're not a bot"
         ));
+    }
+
+    #[test]
+    fn equalizer_aliases_and_canonical_presets() {
+        assert_eq!(canonical_equalizer_preset("bass"), "bass_boost");
+        assert_eq!(canonical_equalizer_preset("treble"), "bright");
+        assert_eq!(canonical_equalizer_preset("custom"), "flat");
+        assert_eq!(canonical_equalizer_preset("vocal"), "vocal");
+        let bass = build_mpv_args(
+            IPC,
+            &MpvArgsOptions {
+                volume: 55.0,
+                equalizer_preset: Some("bass".into()),
+                ..MpvArgsOptions::default()
+            },
+        );
+        let filter = bass.iter().find(|a| a.starts_with("--af=")).unwrap();
+        assert!(filter.contains("equalizer=f=60"));
+        let treble = build_mpv_args(
+            IPC,
+            &MpvArgsOptions {
+                volume: 55.0,
+                equalizer_preset: Some("treble".into()),
+                ..MpvArgsOptions::default()
+            },
+        );
+        let filter = treble.iter().find(|a| a.starts_with("--af=")).unwrap();
+        assert!(filter.contains("equalizer=f=4000"));
+    }
+
+    #[test]
+    fn stream_quality_maps_to_ytdl_format() {
+        assert_eq!(
+            ytdl_format_for_quality(Some("low")),
+            "bestaudio[abr<=64]/bestaudio/best"
+        );
+        assert_eq!(
+            ytdl_format_for_quality(Some("medium")),
+            "bestaudio[abr<=128]/bestaudio/best"
+        );
+        assert_eq!(ytdl_format_for_quality(Some("high")), "bestaudio/best");
+        assert_eq!(ytdl_format_for_quality(None), "bestaudio/best");
+        let args = build_mpv_args(
+            IPC,
+            &MpvArgsOptions {
+                volume: 55.0,
+                stream_quality: Some("low".into()),
+                ..MpvArgsOptions::default()
+            },
+        );
+        assert!(
+            args.iter()
+                .any(|a| a == "--ytdl-format=bestaudio[abr<=64]/bestaudio/best")
+        );
     }
 }

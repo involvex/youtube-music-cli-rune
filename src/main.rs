@@ -22,7 +22,27 @@ fn main() {
 }
 
 fn flag_value(args: &[String], name: &str) -> Option<String> {
-    args.windows(2)
-        .find(|pair| pair[0] == name)
-        .map(|pair| pair[1].clone())
+    let prefix = format!("{name}=");
+    for (index, arg) in args.iter().enumerate() {
+        if arg == name {
+            return args.get(index + 1).cloned();
+        }
+        if let Some(value) = arg.strip_prefix(&prefix) {
+            return Some(value.to_string());
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::flag_value;
+
+    #[test]
+    fn flag_value_accepts_space_and_equals_forms() {
+        let spaced = vec!["--web".into(), "--web-auth".into(), "secret".into()];
+        assert_eq!(flag_value(&spaced, "--web-auth").as_deref(), Some("secret"));
+        let equals = vec!["--web".into(), "--web-auth=secret".into()];
+        assert_eq!(flag_value(&equals, "--web-auth").as_deref(), Some("secret"));
+    }
 }

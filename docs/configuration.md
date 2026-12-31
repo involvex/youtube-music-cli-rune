@@ -48,11 +48,11 @@ writes settings). Keys (camelCase, with defaults):
 | `history`, `searchHistory`                | `[]`                     | Recent history/search strings                            |
 | `repeat`                                  | `"off"`                  | `off`, `all`, `one`                                      |
 | `shuffle`                                 | `false`                  | Shuffle on                                               |
-| `streamQuality`                           | `"high"`                 | Preferred stream quality                                 |
+| `streamQuality`                           | `"high"`                 | `low`, `medium`, or `high` — yt-dlp audio format for playback and downloads |
 | `audioNormalization`                      | `false`                  | mpv loudness normalization                               |
 | `gaplessPlayback`                         | `true`                   | Gapless transitions                                      |
 | `crossfadeDuration`, `volumeFadeDuration` | `0.0`                    | Fade lengths in seconds                                  |
-| `equalizerPreset`                         | `"flat"`                 | EQ preset name                                           |
+| `equalizerPreset`                         | `"flat"`                 | `flat`, `bass_boost`, `bright`, `vocal`, or `warm` (legacy `bass`/`treble`/`custom` still apply) |
 | `notifications`                           | `false`                  | Desktop notifications                                    |
 | `discordRichPresence`                     | `false`                  | Discord presence integration                             |
 | `proxy`                                   | —                        | Proxy URL for network calls                              |
@@ -197,10 +197,10 @@ Endpoints:
   once per second, and accepts `command`, `search-request`,
   `favorites-request`, radio, config, and import messages.
 - `GET /audio?id=<videoId>` → yt-dlp-resolved audio proxy for the web player.
-- Everything else → static files from `web\dist` **relative to the current
-  working directory**, if that folder exists. The release zip ships only
-  `ymc.exe`, so `/` returns `404` until you build the web app and run `ymc`
-  from the repo root (see [CONTRIBUTING.md](../CONTRIBUTING.md)):
+- Everything else → the web UI. A local `web\dist` (current working directory
+  or next to `ymc.exe`) is served when present; otherwise the UI embedded in
+  `ymc.exe` is used. Release builds embed the production `web/` bundle, so `/`
+  works from any working directory. Contributors can rebuild with:
 
 ```powershell
 cd web

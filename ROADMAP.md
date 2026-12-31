@@ -8,10 +8,13 @@ GUI parity and polish for the Rust + Rune port. Playback, shared timestamps, Hom
 
 ## Later
 
-- [ ] Share the Windows zip and Scoop/WinGet manifests once a release is published.
+- [ ] Share the Windows zip and Scoop/WinGet manifests once packaging SHA256 values are re-pinned after each published release. Draft: `SHARE.md`.
+- [ ] Make `--web-auth` work with the bundled browser UI (token via query or subprotocol) and guard `/health` and `/audio`.
+- [ ] Finish the Boa plugin runtime (persistent contexts, hook payloads, interrupt limits, native views).
 
 ## Done
 
+- [x] Web companion UI embedded in the release `ymc.exe`, Albums/Artists search chips, headless flag/sync/recap fixes, and Settings EQ/quality wiring.
 - [x] Playlist manager, real track thumbnails, and targeted GUI polish (Playlists nav, fetch-on-miss row art, list/detail CRUD, import, smart refresh, account library).
 - [x] GUI polish: richer track rows (thumb, duration, favorite, queue actions), single-seek player bar, collapsible sidebar and queue pane, paged lists, real History and Downloads rows, search filters, empty/loading states.
 - [x] Full Settings menu matching the CLI: playback, downloads, account and AI, mpv/proxy, backups, doctor, logs, and plugins, persisted through `config.json`.

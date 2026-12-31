@@ -18,8 +18,8 @@ _The GUI (`ymc.exe` with no arguments) — search, queue, and player in one wind
 ## Features
 
 - **Desktop GUI** — Home/trending, Search (songs, albums, artists, playlists), Queue,
-  Favorites, History, Lyrics, Radio, Downloads, Stats, Settings, and Chat in one window,
-  with a persistent player bar.
+  Favorites, History, Playlists, Lyrics, Radio, Downloads, Stats, Settings, and Chat in one
+  window, with a persistent player bar.
 - **Headless CLI** — search, play, playlist, radio, discover, lyrics, stats, recap, sync,
   import, downloads, queue snapshots, plugins, logs, and more as `ymc` subcommands. Run
   `ymc` with no subcommand to open the GUI.
@@ -30,7 +30,9 @@ _The GUI (`ymc.exe` with no arguments) — search, queue, and player in one wind
 - **Cookie login** — sign in with a browser cookie export or directly from your browser;
   liked songs, library playlists, and playlist sync unlock after login.
 - **Web companion** — serve the React web app and a WebSocket remote control
-  (`ymc --web` beside the GUI, or `ymc --web-only`), with optional bearer-token auth.
+  (`ymc --web` beside the GUI, or `ymc --web-only`). The release zip embeds the UI
+  in `ymc.exe`. Optional `--web-auth` currently protects non-browser clients only:
+  the bundled browser UI cannot send an `Authorization` header.
 - **Shared data with the TypeScript app** — both read and write
   `%USERPROFILE%\.youtube-music-cli` (`config.json`, `player-state.json`, `favorites.json`,
   `history.json`, `credentials.json`, and friends, with ISO-8601 UTC timestamps).

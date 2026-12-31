@@ -150,10 +150,10 @@ ymc config backup --backup-restore config.json.bak.<timestamp>
 
 - **Port already in use / bind error on startup:** another `ymc` (or app) holds the
   port. Stop it or pick another: `ymc --web-only --port 3001`.
-- **`/` returns 404 but `/health` works:** the static UI is missing. The release zip
-  contains only `ymc.exe`; build the web app (`cd web; bun install; bun run build`)
-  and start `ymc` from the repo root so it finds `web\dist`. See
-  [configuration.md](configuration.md#web-companion).
+- **`/` returns 404 but `/health` works:** the UI is missing from this build.
+  Official release zips embed the web app in `ymc.exe`. From a source checkout,
+  build it (`cd web; bun install; bun run build`) or rebuild `ymc` so the embed
+  picks up `web\dist`. See [configuration.md](configuration.md#web-companion).
 - **`401 web auth required`:** you started the server with `--web-auth` and the
   client sent no/wrong `Authorization: Bearer <token>`. Note the bundled browser UI
   sends no token in v0.3.20 — for browser-only use, drop `--web-auth` and bind to

@@ -25,6 +25,26 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly
 
+      - name: Verify packaging manifests match the tag
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}" -replace '^v', ''
+          $scoop = Get-Content packaging/scoop/ymc.json -Raw
+          $winget = Get-Content packaging/winget/involvex.youtube-music-cli-rune.yaml -Raw
+          if ($scoop -notmatch ('"version":\s*"' + [regex]::Escape($tag) + '"')) {
+            throw "packaging/scoop/ymc.json version does not match tag $tag"
+          }
+          if ($scoop -notmatch ("download/v$tag/ymc-windows-x64.zip")) {
+            throw "packaging/scoop/ymc.json download URL does not match tag $tag"
+          }
+          if ($winget -notmatch ("PackageVersion:\s*$tag")) {
+            throw "WinGet PackageVersion does not match tag $tag"
+          }
+          if ($winget -notmatch ("download/v$tag/ymc-windows-x64.zip")) {
+            throw "WinGet InstallerUrl does not match tag $tag"
+          }
+          Write-Host "Packaging manifests match tag $tag"
+
       - name: Verify tag matches Cargo version
         shell: pwsh
         run: |
@@ -47,6 +67,16 @@ jobs:
           }
           Write-Host "Tag $tag matches Cargo version $version"
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build web companion
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
       - name: Test
         run: cargo test --workspace
 
@@ -55,6 +85,9 @@ jobs:
 
       - name: Check Rune pins
         run: rune check --pins-only
+
+      - name: Check Rune project
+        run: rune check
 
       - name: Bundle Windows zip
         run: rune bundle --package ymc --bin ymc --format win-zip
@@ -90,6 +123,10 @@ jobs:
 
             Verify the download against `SHA256SUMS.txt`. Scoop and WinGet manifests for
             this version live in `packaging/` in this repo.
+
+            The web companion UI is embedded in `ymc.exe`. `--web-auth` still requires an
+            `Authorization` header, which the bundled browser UI does not send.
+            See CHANGELOG.md for the full notes.
           files: |
             ymc-windows-x64.zip
             SHA256SUMS.txt

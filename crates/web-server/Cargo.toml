@@ -20,3 +20,9 @@ player = { workspace = true }
 plugins = { path = "../plugins" }
 reqwest = { workspace = true }
 url = { workspace = true }
+include_dir = "0.7"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }

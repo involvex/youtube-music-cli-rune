@@ -20,5 +20,5 @@ pub use playback_order::*;
 pub use queue::*;
 pub use resume::*;
 pub use seek::*;
-pub use timestamps::{now_iso, parse_timestamp_ms};
+pub use timestamps::{current_utc_year, now_iso, parse_timestamp_ms, utc_year_from_millis};
 pub use types::*;

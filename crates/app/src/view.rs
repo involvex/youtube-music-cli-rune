@@ -576,7 +576,7 @@ fn settings_view(s: &State, k: &Kit) -> El {
                 .child(choice_row(
                     k,
                     "Equalizer",
-                    &["flat", "bass", "treble", "vocal", "custom"],
+                    &["flat", "bass_boost", "bright", "vocal", "warm"],
                     &s.equalizer_preset,
                     |st, value| {
                         st.equalizer_preset = value;
@@ -1671,6 +1671,24 @@ fn content_for(s: &State, k: &Kit) -> El {
                             s.search_filter == SearchFilter::Songs,
                             |st| {
                                 st.search_filter = SearchFilter::Songs;
+                            },
+                        ))
+                        .child(chip(
+                            k,
+                            "Albums",
+                            "search-filter-albums",
+                            s.search_filter == SearchFilter::Albums,
+                            |st| {
+                                st.search_filter = SearchFilter::Albums;
+                            },
+                        ))
+                        .child(chip(
+                            k,
+                            "Artists",
+                            "search-filter-artists",
+                            s.search_filter == SearchFilter::Artists,
+                            |st| {
+                                st.search_filter = SearchFilter::Artists;
                             },
                         ))
                         .child(chip(

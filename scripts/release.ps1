@@ -213,6 +213,26 @@ function Set-ChangelogSection([string]$Path, [string]$Section) {
     Write-Utf8NoBom $Path $normalized
 }
 
+function Update-DocsVersion([string]$OldVersion, [string]$NewVersion) {
+    $files = @(
+        "README.md",
+        "docs\cli.md",
+        "docs\configuration.md",
+        "docs\troubleshooting.md",
+        "docs\windows-install.md"
+    )
+    foreach ($relative in $files) {
+        $path = Join-Path $root $relative
+        if (-not (Test-Path $path)) { throw "missing $path" }
+        $raw = Read-Utf8Text $path
+        $nl = Get-NewLine $raw
+        $next = $raw.Replace("v$OldVersion", "v$NewVersion").Replace($OldVersion, $NewVersion)
+        if ($next -eq $raw) { throw "$relative did not contain version $OldVersion" }
+        if ($nl -eq "`r`n") { $next = $next -replace "(?<!`r)`n", "`r`n" }
+        Write-Utf8NoBom $path $next
+    }
+}
+
 function Update-PackagingVersion([string]$OldVersion, [string]$NewVersion) {
     $scoopPath = Join-Path $root "packaging\scoop\ymc.json"
     $wingetPath = Join-Path $root "packaging\winget\involvex.youtube-music-cli-rune.yaml"
@@ -335,6 +355,7 @@ Write-Host "  Cargo.toml [workspace.package] version $currentVersion -> $Version
 Write-Host "  packaging/scoop/ymc.json version + download URL"
 Write-Host "  packaging/winget/involvex.youtube-music-cli-rune.yaml PackageVersion + InstallerUrl"
 Write-Host "  CHANGELOG.md insert section for $Version"
+Write-Host "  README.md and docs version pins $currentVersion -> $Version"
 Write-Host "  Cargo.lock refreshed by cargo"
 Write-Host "  packaging SHA256 hashes stay unchanged (pin after the GitHub release publishes)"
 Write-Host ""
@@ -350,6 +371,7 @@ if ($DryRun) {
 
 Set-WorkspacePackageVersion $cargoToml $Version
 Update-PackagingVersion $currentVersion $Version
+Update-DocsVersion $currentVersion $Version
 Set-ChangelogSection (Join-Path $root "CHANGELOG.md") $section
 
 if ($SkipTests) {
@@ -393,6 +415,11 @@ $paths = @(
     "Cargo.toml",
     "Cargo.lock",
     "CHANGELOG.md",
+    "README.md",
+    "docs/cli.md",
+    "docs/configuration.md",
+    "docs/troubleshooting.md",
+    "docs/windows-install.md",
     "packaging/scoop/ymc.json",
     "packaging/winget/involvex.youtube-music-cli-rune.yaml"
 )
