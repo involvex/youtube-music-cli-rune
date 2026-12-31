@@ -7,8 +7,9 @@ use crate::{
     import_playlist_url, login_from_browser, login_from_file, logout, play_selected_playlist,
     play_station, playlist_origin_label, recompute_stats, refresh_smart_playlists,
     remove_track_from_selected, rename_selected, run_doctor, save_settings, select_local_playlist,
-    share_stats, start_chat, start_discover, start_download, start_home, start_playlist_detail,
-    start_radio_search, start_search, start_suggestions, start_youtube_radio,
+    share_stats, start_ai_playlist, start_chat, start_discover, start_download, start_home,
+    start_playlist_detail, start_radio_search, start_random_favorite, start_random_song,
+    start_search, start_suggestions, start_youtube_radio,
 };
 use rune::{Cx, El, ScrollSpec, Spring, TextStyle, col, el, row, spacer, text};
 use rune_kit::{Button, Kit, Slider, Switch, TextInput};
@@ -95,6 +96,8 @@ fn tracks_for_prefix(s: &State, prefix: &str) -> Vec<Track> {
         "queue" => s.queue.clone(),
         "recent" => s.recent_tracks.clone(),
         "home" => s.trending_tracks.clone(),
+        "newrel" => s.new_release_tracks.clone(),
+        "aipl" => s.ai_playlist_tracks.clone(),
         "dl" => s.download_tracks.clone(),
         "hist" => s.history_rows.iter().map(|(t, _)| t.clone()).collect(),
         "radioq" => s.radio_tracks.clone(),
@@ -287,6 +290,8 @@ fn track_list(s: &State, k: &Kit, tracks: &[Track], prefix: &'static str, empty:
         let loading = match prefix {
             "hit" => s.search_job.is_pending(),
             "home" => s.home_job.is_pending(),
+            "newrel" => s.new_releases_job.is_pending(),
+            "aipl" => s.ai_playlist_job.is_pending(),
             "radioq" => s.radio_tracks_job.is_pending(),
             "pldetail" => s.playlist_job.is_pending(),
             _ => false,
@@ -1572,57 +1577,215 @@ fn playlist_detail_view(s: &State, k: &Kit) -> El {
     ))
 }
 
+fn quick_links_row(k: &Kit) -> El {
+    let mut links = row().key("home-quick-links").gap(6.0).flex_wrap();
+    let chips: [(&str, &str, fn(&mut State)); 15] = [
+        ("Search", "home-ql-search", |st| {
+            st.nav = Nav::Search as usize;
+        }),
+        ("Playlists", "home-ql-playlists", |st| {
+            st.nav = Nav::Playlists as usize;
+        }),
+        ("Smart Playlists", "home-ql-smart-playlists", |st| {
+            refresh_smart_playlists(st);
+            st.nav = Nav::Playlists as usize;
+        }),
+        ("Trending", "home-ql-trending", |st| {
+            st.nav = Nav::Home as usize;
+            start_home(st);
+        }),
+        ("New Releases", "home-ql-new-releases", |st| {
+            st.nav = Nav::Home as usize;
+            start_home(st);
+        }),
+        ("Favorites", "home-ql-favorites", |st| {
+            st.nav = Nav::Favorites as usize;
+        }),
+        ("Account Library", "home-ql-account-library", |st| {
+            st.nav = Nav::Playlists as usize;
+        }),
+        ("AI Playlist", "home-ql-ai-playlist", |st| {
+            st.nav = Nav::Home as usize;
+            st.status = "Describe a playlist below".into();
+        }),
+        ("Radio Streams", "home-ql-radio", |st| {
+            st.nav = Nav::Radio as usize;
+        }),
+        ("Live Streams", "home-ql-live-streams", |st| {
+            st.nav = Nav::Radio as usize;
+        }),
+        ("Mood Radio", "home-ql-mood-radio", |st| {
+            st.nav = Nav::Radio as usize;
+        }),
+        ("Discovery Queue", "home-ql-discovery", |st| {
+            start_discover(st);
+        }),
+        ("Queue & History", "home-ql-history", |st| {
+            st.nav = Nav::History as usize;
+        }),
+        ("Play Random Song", "home-ql-random-song", |st| {
+            start_random_song(st);
+        }),
+        ("Play Random Favorite", "home-ql-random-favorite", |st| {
+            start_random_favorite(st);
+        }),
+    ];
+    for (label, key, on_press) in chips {
+        links = links.child(chip(k, label, key, false, on_press));
+    }
+    col()
+        .gap(6.0)
+        .child(
+            text("Quick Links")
+                .font(FONT_UI_SEMIBOLD)
+                .color(k.c.text_base),
+        )
+        .child(links)
+}
+
+fn home_panel(k: &Kit, title: &str, key: &str, all_key: &str, nav: Nav, list: El) -> El {
+    col()
+        .key(key)
+        .grow(1.0)
+        .min_w(0.0)
+        .padding(10.0)
+        .gap(6.0)
+        .radius(RADIUS)
+        .fill(k.c.bg_base)
+        .child(
+            row()
+                .center_y()
+                .child(text(title).font(FONT_UI_SEMIBOLD).color(k.c.text_base))
+                .child(spacer())
+                .child(
+                    Button::new("View all")
+                        .on_press(move |st: &mut State| st.nav = nav as usize)
+                        .build(k)
+                        .key(all_key),
+                ),
+        )
+        .child(list)
+}
+
+fn home_view(s: &State, k: &Kit) -> El {
+    let recent = s.recent_tracks.iter().take(5).cloned().collect::<Vec<_>>();
+    let favorites = s.favorites.iter().take(5).cloned().collect::<Vec<_>>();
+    let trending = s
+        .trending_tracks
+        .iter()
+        .take(10)
+        .cloned()
+        .collect::<Vec<_>>();
+    let releases = s
+        .new_release_tracks
+        .iter()
+        .take(10)
+        .cloned()
+        .collect::<Vec<_>>();
+    let mut ai = col().key("home-ai").gap(8.0).child(
+        text("AI Playlist")
+            .font(FONT_UI_SEMIBOLD)
+            .color(k.c.text_base),
+    );
+    ai = ai.child(
+        row()
+            .gap(8.0)
+            .center_y()
+            .child(
+                TextInput::new(&s.chat_prompt)
+                    .placeholder("Describe a playlist")
+                    .width(None)
+                    .on_edit(|st: &mut State| &mut st.chat_prompt)
+                    .on_submit(|st: &mut State, _| start_ai_playlist(st))
+                    .build(k)
+                    .key("home-ai-input"),
+            )
+            .child(
+                Button::new("Generate")
+                    .on_press(|st: &mut State| start_ai_playlist(st))
+                    .build(k)
+                    .key("home-ai-generate"),
+            ),
+    );
+    if !s.ai_playlist_tracks.is_empty() || s.ai_playlist_job.is_pending() {
+        ai = ai.child(track_list(
+            s,
+            k,
+            &s.ai_playlist_tracks,
+            "aipl",
+            "Generated tracks appear here.",
+        ));
+    }
+    col()
+        .key("home-root")
+        .w_full()
+        .gap(12.0)
+        .child(text(&s.status).font(FONT_UI).color(k.c.text_muted))
+        .child(quick_links_row(k))
+        .child(
+            row()
+                .key("home-overview")
+                .w_full()
+                .gap(12.0)
+                .child(home_panel(
+                    k,
+                    "Recently Played",
+                    "home-recent",
+                    "home-recent-all",
+                    Nav::History,
+                    track_list(
+                        s,
+                        k,
+                        &recent,
+                        "recent",
+                        "Recently played tracks show up here.",
+                    ),
+                ))
+                .child(home_panel(
+                    k,
+                    "Recent Favorites",
+                    "home-favorites",
+                    "home-favorites-all",
+                    Nav::Favorites,
+                    track_list(s, k, &favorites, "fav", "No favorites yet."),
+                )),
+        )
+        .child(
+            col()
+                .key("home-trending")
+                .gap(4.0)
+                .child(text("Trending").font(FONT_UI_SEMIBOLD).color(k.c.text_base))
+                .child(track_list(
+                    s,
+                    k,
+                    &trending,
+                    "home",
+                    "Trending tracks appear after YouTube Music responds.",
+                )),
+        )
+        .child(
+            col()
+                .key("home-new-releases")
+                .gap(4.0)
+                .child(
+                    text("New Releases")
+                        .font(FONT_UI_SEMIBOLD)
+                        .color(k.c.text_base),
+                )
+                .child(track_list(
+                    s,
+                    k,
+                    &releases,
+                    "newrel",
+                    "New releases appear after YouTube Music responds.",
+                )),
+        )
+        .child(ai)
+}
+
 fn content_for(s: &State, k: &Kit) -> El {
     match Nav::from_index(s.nav) {
-        Nav::Home => {
-            let recent = s.recent_tracks.iter().take(15).cloned().collect::<Vec<_>>();
-            let favorites = s.favorites.iter().take(10).cloned().collect::<Vec<_>>();
-            col()
-                .key("home-root")
-                .gap(12.0)
-                .child(text(&s.status).font(FONT_UI).color(k.c.text_muted))
-                .child(
-                    col()
-                        .key("home-trending")
-                        .gap(4.0)
-                        .child(text("Trending").font(FONT_UI_SEMIBOLD).color(k.c.text_base))
-                        .child(track_list(
-                            s,
-                            k,
-                            &s.trending_tracks,
-                            "home",
-                            "Trending tracks appear after YouTube Music responds.",
-                        )),
-                )
-                .child(
-                    col()
-                        .key("home-recent")
-                        .gap(4.0)
-                        .child(
-                            text("Recently Played")
-                                .font(FONT_UI_SEMIBOLD)
-                                .color(k.c.text_base),
-                        )
-                        .child(track_list(
-                            s,
-                            k,
-                            &recent,
-                            "recent",
-                            "Recently played tracks show up here.",
-                        )),
-                )
-                .child(
-                    col()
-                        .key("home-favorites")
-                        .gap(4.0)
-                        .child(
-                            text("Recent Favorites")
-                                .font(FONT_UI_SEMIBOLD)
-                                .color(k.c.text_base),
-                        )
-                        .child(track_list(s, k, &favorites, "fav", "No favorites yet.")),
-                )
-        }
+        Nav::Home => home_view(s, k),
         Nav::Search => {
             let mut history = row().gap(6.0).flex_wrap().key("search-history");
             for (i, item) in s.search_history.iter().take(8).enumerate() {

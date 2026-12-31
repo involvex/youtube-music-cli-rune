@@ -15,6 +15,21 @@ pub use view::view;
 
 pub const TITLE: &str = "YouTube Music";
 pub const LIST_PAGE: usize = 60;
+pub const RANDOM_QUERIES: &[&str] = &[
+    "top hits 2024",
+    "popular songs",
+    "trending music",
+    "chill vibes",
+    "rock classics",
+    "indie hits",
+    "hip hop bangers",
+    "electronic dance",
+    "acoustic favorites",
+    "feel good music",
+    "jazz essentials",
+    "r&b hits",
+    "summer songs",
+];
 pub const THEMES: &[&str] = &[
     "dark",
     "light",
@@ -134,6 +149,8 @@ pub struct State {
     pub favorite_ids: HashSet<String>,
     pub recent_tracks: Vec<Track>,
     pub trending_tracks: Vec<Track>,
+    pub new_release_tracks: Vec<Track>,
+    pub ai_playlist_tracks: Vec<Track>,
     pub history_rows: Vec<(Track, String)>,
     pub download_entries: Vec<DownloadEntry>,
     pub download_tracks: Vec<Track>,
@@ -204,6 +221,9 @@ pub struct State {
     pub plugins: Vec<PluginRow>,
     pub search_job: Latest<Result<SearchBuckets, String>>,
     pub home_job: Latest<Result<Vec<Track>, String>>,
+    pub new_releases_job: Latest<Result<Vec<Track>, String>>,
+    pub ai_playlist_job: Latest<Result<Vec<Track>, String>>,
+    pub random_song_job: Latest<Result<Vec<Track>, String>>,
     pub lyric_job: Latest<Lyrics>,
     pub art_job: Latest<Option<(u32, u32, Vec<u8>)>>,
     pub row_art_job: Latest<Vec<(String, RowArtResult)>>,
@@ -252,6 +272,8 @@ impl Default for State {
             favorites,
             recent_tracks: history.iter().map(|e| e.track.clone()).take(15).collect(),
             trending_tracks: Vec::new(),
+            new_release_tracks: Vec::new(),
+            ai_playlist_tracks: Vec::new(),
             history_rows: history
                 .iter()
                 .map(|e| (e.track.clone(), e.played_at.clone()))
@@ -349,6 +371,9 @@ impl Default for State {
             plugins: plugin_rows(),
             search_job: Latest::default(),
             home_job: Latest::default(),
+            new_releases_job: Latest::default(),
+            ai_playlist_job: Latest::default(),
+            random_song_job: Latest::default(),
             lyric_job: Latest::default(),
             art_job: Latest::default(),
             row_art_job: Latest::default(),
@@ -373,6 +398,21 @@ fn now_ms() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
+}
+
+fn now_nanos() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0)
+}
+
+pub fn pick_random_index(len: usize, seed: u64) -> Option<usize> {
+    if len == 0 {
+        None
+    } else {
+        Some((seed as usize) % len)
+    }
 }
 
 fn favorite_id_set(favorites: &[Track]) -> HashSet<String> {
@@ -615,6 +655,9 @@ fn remember_search(state: &mut State, query: &str) {
 fn setup(state: &mut State, waker: Waker) {
     state.search_job.set_waker(waker.clone());
     state.home_job.set_waker(waker.clone());
+    state.new_releases_job.set_waker(waker.clone());
+    state.ai_playlist_job.set_waker(waker.clone());
+    state.random_song_job.set_waker(waker.clone());
     state.lyric_job.set_waker(waker.clone());
     state.art_job.set_waker(waker.clone());
     state.row_art_job.set_waker(waker.clone());
@@ -680,6 +723,53 @@ fn poll(state: &mut State, _now: f64, tx: &mut Tx) -> bool {
                     state.status = err;
                 }
             }
+        }
+        dirty = true;
+    }
+    if let Some(result) = state.new_releases_job.take() {
+        match result {
+            Ok(tracks) => {
+                state.new_release_tracks = tracks;
+                if state.nav == Nav::Home as usize {
+                    state.status = format!(
+                        "{} trending, {} new releases",
+                        state.trending_tracks.len(),
+                        state.new_release_tracks.len()
+                    );
+                }
+            }
+            Err(err) => {
+                if state.nav == Nav::Home as usize {
+                    state.status = err;
+                }
+            }
+        }
+        dirty = true;
+    }
+    if let Some(result) = state.ai_playlist_job.take() {
+        match result {
+            Ok(tracks) => {
+                let count = tracks.len();
+                state.ai_playlist_tracks = tracks;
+                refresh_library(state);
+                state.status = format!("AI playlist ready ({count} tracks)");
+            }
+            Err(err) => state.status = err,
+        }
+        dirty = true;
+    }
+    if let Some(result) = state.random_song_job.take() {
+        match result {
+            Ok(tracks) => {
+                if let Some(index) = pick_random_index(tracks.len(), now_nanos()) {
+                    session::play_tracks(tracks, index);
+                    refresh_library(state);
+                    state.status = "Playing a random song".into();
+                } else {
+                    state.status = "No random song found".into();
+                }
+            }
+            Err(err) => state.status = err,
         }
         dirty = true;
     }
@@ -881,9 +971,11 @@ fn visible_tracks(state: &State) -> Vec<&Track> {
     match Nav::from_index(state.nav) {
         Nav::Home => {
             let mut tracks = Vec::new();
-            tracks.extend(state.trending_tracks.iter());
-            tracks.extend(state.recent_tracks.iter());
-            tracks.extend(state.favorites.iter());
+            tracks.extend(state.recent_tracks.iter().take(5));
+            tracks.extend(state.favorites.iter().take(5));
+            tracks.extend(state.trending_tracks.iter().take(10));
+            tracks.extend(state.new_release_tracks.iter().take(10));
+            tracks.extend(state.ai_playlist_tracks.iter());
             tracks
         }
         Nav::Search => state.results.iter().collect(),
@@ -1070,14 +1162,63 @@ pub fn start_search(state: &mut State) {
 
 pub fn start_home(state: &mut State) {
     refresh_library(state);
-    if state.trending_tracks.is_empty() {
-        state.status = "Loading trending…".into();
+    if state.trending_tracks.is_empty() || state.new_release_tracks.is_empty() {
+        state.status = "Loading home…".into();
     }
     state.home_job.request((), |_| {
         ytmusic::InnertubeApi::new(store::AuthStore::open().cookie())
             .and_then(|api| api.get_trending())
             .map_err(|e| e.to_string())
     });
+    state.new_releases_job.request((), |_| {
+        ytmusic::InnertubeApi::new(store::AuthStore::open().cookie())
+            .and_then(|api| api.get_new_releases())
+            .map_err(|e| e.to_string())
+    });
+}
+
+pub fn start_ai_playlist(state: &mut State) {
+    let prompt = state.chat_prompt.text.trim().to_string();
+    if prompt.is_empty() {
+        state.status = "Describe a playlist first".into();
+        return;
+    }
+    state.status = "Generating playlist…".into();
+    state.ai_playlist_job.request(prompt, |prompt| {
+        ytmusic::generate_ai_playlist(&prompt, 15).map_err(|e| e.to_string())
+    });
+}
+
+pub fn start_random_song(state: &mut State) {
+    let Some(index) = pick_random_index(RANDOM_QUERIES.len(), now_nanos()) else {
+        state.status = "No random queries".into();
+        return;
+    };
+    let query = RANDOM_QUERIES[index].to_string();
+    state.status = format!("Finding a random song for {query}…");
+    state.random_song_job.request(query, |query| {
+        ytmusic::InnertubeApi::new(store::AuthStore::open().cookie())
+            .and_then(|api| ytmusic::MusicApi::search(&api, &query))
+            .map(|response| {
+                let mut songs = response.songs();
+                songs.truncate(10);
+                songs
+            })
+            .map_err(|e| e.to_string())
+    });
+}
+
+pub fn start_random_favorite(state: &mut State) {
+    if state.favorites.is_empty() {
+        state.status = "No favorites yet".into();
+        return;
+    }
+    let Some(index) = pick_random_index(state.favorites.len(), now_nanos()) else {
+        state.status = "No favorites yet".into();
+        return;
+    };
+    session::play_tracks(state.favorites.clone(), index);
+    state.status = "Playing a random favorite".into();
 }
 
 pub fn start_chat(state: &mut State) {
@@ -1656,6 +1797,7 @@ mod tests {
         assert!(rt.find("home-recent").is_some());
         assert!(rt.find("home-favorites").is_some());
         assert!(rt.find("home-trending").is_some());
+        assert!(rt.find("home-quick-links").is_some());
         assert!(rt.find("search-input").is_none());
         let (x, y) = rt.find("nav-search").expect("nav-search");
         rt.pointer_down(x, y);
@@ -1675,6 +1817,8 @@ mod tests {
             state.favorites = tracks.clone();
             state.recent_tracks = tracks.clone();
             state.trending_tracks = tracks.clone();
+            state.new_release_tracks = tracks.clone();
+            state.ai_playlist_tracks = tracks.clone();
             state.queue = tracks.clone();
             state.download_tracks = tracks.clone();
             state.history_rows = tracks
@@ -1812,5 +1956,36 @@ mod tests {
         assert!(rt.find("playlist-detail").is_some());
         assert!(rt.find("playlist-play").is_some());
         assert!(rt.find("queue-pane").is_some());
+    }
+
+    #[test]
+    fn front_page_renders_quick_links_panels_and_sections() {
+        let mut state = State::default();
+        state.recent_tracks = vec![Track::from_id("recent1")];
+        state.favorites = vec![Track::from_id("fav1")];
+        state.trending_tracks = vec![Track::from_id("trend1")];
+        state.new_release_tracks = vec![Track::from_id("new1")];
+        let mut rt = Runtime::new(state, view::view, (1100.0, 720.0), Env::new(true, 2.0));
+        rt.frame(0.0);
+        assert!(rt.find("home-quick-links").is_some());
+        assert!(rt.find("home-recent").is_some());
+        assert!(rt.find("home-favorites").is_some());
+        assert!(rt.find("home-trending").is_some());
+        assert!(rt.find("home-new-releases").is_some());
+        assert!(rt.find("home-ai").is_some());
+        assert!(rt.find("home-ql-random-favorite").is_some());
+        assert!(rt.find("home-recent-all").is_some());
+        assert!(rt.find("home-favorites-all").is_some());
+        assert!(rt.find("home-ai-generate").is_some());
+    }
+
+    #[test]
+    fn pick_random_index_stays_in_range() {
+        assert_eq!(pick_random_index(0, 7), None);
+        for seed in [0, 1, 3, 13, 99, u64::MAX] {
+            let index = pick_random_index(13, seed).expect("index");
+            assert!(index < 13);
+        }
+        assert_eq!(pick_random_index(1, 42), Some(0));
     }
 }

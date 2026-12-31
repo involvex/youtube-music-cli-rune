@@ -51,10 +51,11 @@
 - Headless dispatch (`should_run_headless`) skips leading global flags and their values, then matches a known subcommand, help, or version; flags-only (`ymc --volume 50`) still launches the GUI. Unknown commands and unknown leading flags still open the GUI; flags after a subcommand remain parse errors
 - Release `ymc.exe` embeds the built web UI; a local `web/dist` still overrides the embed when present. `include_dir` uses a placeholder page when `web/dist` was not built
 - CodeQL `rust/cleartext-logging` treats identifiers containing `account` as sensitive. Keep the credentials JSON key `accountName`, but use Rust names such as `display_name` / `parse_playlists` when those values are printed
+- Home (`Nav::Home`) is a front page: Quick Links chips, 5-row Recently Played and Recent Favorites panels, Trending and New Releases capped at 10, and an AI Playlist generator. New Home row prefixes need arms in `tracks_for_prefix` and `visible_tracks`, or taps play search results and thumbs stay placeholders
 
 ## Current work
 
-See root `ROADMAP.md`. Gap-closure for the web embed, search chips, headless flags, and Settings EQ/quality is in flight; remaining share work is under Later. GUI + headless CLI share `~/.youtube-music-cli`. Own repo: `involvex/youtube-music-cli-rune`.
+See root `ROADMAP.md`. Front-page CLI parity is the latest GUI item; remaining share work is under Later. GUI + headless CLI share `~/.youtube-music-cli`. Own repo: `involvex/youtube-music-cli-rune`.
 
 ## Learned preferences
 

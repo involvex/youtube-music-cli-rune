@@ -14,6 +14,7 @@ GUI parity and polish for the Rust + Rune port. Playback, shared timestamps, Hom
 
 ## Done
 
+- [x] New front page with CLI parity: Quick Links menu (15 entries), Recently Played / Recent Favorites overview panels (5 each), capped Trending + New Releases sections, AI Playlist generator, Play Random Song/Favorite.
 - [x] Web companion UI embedded in the release `ymc.exe`, Albums/Artists search chips, headless flag/sync/recap fixes, and Settings EQ/quality wiring.
 - [x] Playlist manager, real track thumbnails, and targeted GUI polish (Playlists nav, fetch-on-miss row art, list/detail CRUD, import, smart refresh, account library).
 - [x] GUI polish: richer track rows (thumb, duration, favorite, queue actions), single-seek player bar, collapsible sidebar and queue pane, paged lists, real History and Downloads rows, search filters, empty/loading states.
