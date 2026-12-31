@@ -5,7 +5,7 @@ native Rune desktop GUI and the same headless `ymc` commands. Play music from Yo
 in a fast desktop app or straight from your terminal — playback runs through
 [mpv](https://mpv.io), downloads through [yt-dlp](https://github.com/yt-dlp/yt-dlp).
 
-This repo (`involvex/youtube-music-cli-rune`, currently **v0.3.20**) is the Rust/Rune port.
+This repo (`involvex/youtube-music-cli-rune`, currently **v0.3.21**) is the Rust/Rune port.
 The original TypeScript/Ink app stays in
 [involvex/youtube-music-cli](https://github.com/involvex/youtube-music-cli). Both apps share
 the same data directory, so your config, favorites, history, and playlists carry over.
@@ -41,8 +41,8 @@ _The GUI (`ymc.exe` with no arguments) — search, queue, and player in one wind
 
 ## Quick start (Windows)
 
-1. Download [`ymc-windows-x64.zip`](https://github.com/involvex/youtube-music-cli-rune/releases/tag/v0.3.20)
-   from the [v0.3.20 release](https://github.com/involvex/youtube-music-cli-rune/releases/tag/v0.3.20)
+1. Download [`ymc-windows-x64.zip`](https://github.com/involvex/youtube-music-cli-rune/releases/tag/v0.3.21)
+   from the [v0.3.21 release](https://github.com/involvex/youtube-music-cli-rune/releases/tag/v0.3.21)
    and verify it against `SHA256SUMS.txt` (one-liner in
    [docs/windows-install.md](docs/windows-install.md)).
 2. Install the two runtime dependencies: [`mpv`](https://mpv.io) and
@@ -60,7 +60,7 @@ ymc play dQw4w9WgXcQ            # play a video ID (mpv starts detached)
 ymc pause                       # control the running session from any terminal
 ```
 
-Scoop and WinGet manifests for v0.3.20 live in [`packaging/`](packaging/) and point at the
+Scoop and WinGet manifests for v0.3.21 live in [`packaging/`](packaging/) and point at the
 same release zip; `mpv` and `yt-dlp` remain runtime dependencies either way.
 
 ## Documentation

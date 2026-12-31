@@ -226,7 +226,7 @@ Only loopback origins are accepted (`http://localhost:*`,
 `http://127.0.0.1:*`, `http://[::1]:*`, or the same host as the `Host`
 header); CORS follows the same rule. Note the bundled browser UI opens its
 socket with the browser WebSocket API, which cannot set an `Authorization`
-header — in v0.3.20 the web UI sends no token, so with `--web-auth` set the
+header — in v0.3.21 the web UI sends no token, so with `--web-auth` set the
 _browser_ UI socket is rejected (`401`). Use `--web-auth` to protect
 non-browser/API clients, and prefer `--host 127.0.0.1` when only you should
 reach the UI.

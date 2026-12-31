@@ -2,7 +2,7 @@
 
 This page covers downloading, verifying, installing, updating, and removing
 **YouTube Music CLI (Rune)** — `ymc` — on Windows 10/11. The current release is
-**v0.3.20**.
+**v0.3.21**.
 
 You need two runtime dependencies before playback or downloads work:
 
@@ -13,7 +13,7 @@ Everything else (GUI, CLI, history) is self-contained in a single `ymc.exe`.
 
 ## 1. Download
 
-From the [v0.3.20 release page](https://github.com/involvex/youtube-music-cli-rune/releases/tag/v0.3.20)
+From the [v0.3.21 release page](https://github.com/involvex/youtube-music-cli-rune/releases/tag/v0.3.21)
 download both assets:
 
 - `ymc-windows-x64.zip` — the app (a single `ymc.exe`)
@@ -22,10 +22,10 @@ download both assets:
 Or with PowerShell:
 
 ```powershell
-$dir = "$env:USERPROFILE\Downloads\ymc-0.3.20"
+$dir = "$env:USERPROFILE\Downloads\ymc-0.3.21"
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
-Invoke-WebRequest "https://github.com/involvex/youtube-music-cli-rune/releases/download/v0.3.20/ymc-windows-x64.zip" -OutFile "$dir\ymc-windows-x64.zip"
-Invoke-WebRequest "https://github.com/involvex/youtube-music-cli-rune/releases/download/v0.3.20/SHA256SUMS.txt" -OutFile "$dir\SHA256SUMS.txt"
+Invoke-WebRequest "https://github.com/involvex/youtube-music-cli-rune/releases/download/v0.3.21/ymc-windows-x64.zip" -OutFile "$dir\ymc-windows-x64.zip"
+Invoke-WebRequest "https://github.com/involvex/youtube-music-cli-rune/releases/download/v0.3.21/SHA256SUMS.txt" -OutFile "$dir\SHA256SUMS.txt"
 ```
 
 ## 2. Verify the download
@@ -37,7 +37,7 @@ Compare the zip's SHA-256 hash with `SHA256SUMS.txt`:
 Get-Content "$dir\SHA256SUMS.txt"
 ```
 
-For v0.3.20 the expected line is:
+For v0.3.21 the expected line is:
 
 ```text
 ffa641a3d6cf8066dd07ca2e2e1045287aeaf30362d10b50f34425749e0ff025  ymc-windows-x64.zip
@@ -53,7 +53,7 @@ The zip contains one flat file, `ymc.exe`. Extract it anywhere, e.g.:
 
 ```powershell
 Expand-Archive "$dir\ymc-windows-x64.zip" -DestinationPath "$env:USERPROFILE\Apps\ymc" -Force
-& "$env:USERPROFILE\Apps\ymc\ymc.exe" --version   # ymc 0.3.20
+& "$env:USERPROFILE\Apps\ymc\ymc.exe" --version   # ymc 0.3.21
 ```
 
 - Double-click `ymc.exe` (or a shortcut to it) — with no arguments it opens the GUI.
@@ -121,7 +121,7 @@ config directory `%USERPROFILE%\.youtube-music-cli` if needed.
 
 ## Package managers (Scoop / WinGet)
 
-Manifests for v0.3.20 are in [`packaging/`](../packaging/) in this repo
+Manifests for v0.3.21 are in [`packaging/`](../packaging/) in this repo
 (`packaging/scoop/ymc.json`, `packaging/winget/involvex.youtube-music-cli-rune.yaml`).
 Both install the same `ymc-windows-x64.zip` and declare `mpv` + `yt-dlp` as
 dependencies, so you still need section 4 taken care of. The manifests point at

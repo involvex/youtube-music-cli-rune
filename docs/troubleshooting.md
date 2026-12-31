@@ -156,7 +156,7 @@ ymc config backup --backup-restore config.json.bak.<timestamp>
   picks up `web\dist`. See [configuration.md](configuration.md#web-companion).
 - **`401 web auth required`:** you started the server with `--web-auth` and the
   client sent no/wrong `Authorization: Bearer <token>`. Note the bundled browser UI
-  sends no token in v0.3.20 — for browser-only use, drop `--web-auth` and bind to
+  sends no token in v0.3.21 — for browser-only use, drop `--web-auth` and bind to
   `127.0.0.1` instead.
 - **`403 origin not allowed`:** the page origin is not loopback. Open the UI from
   `http://localhost:<port>` / `http://127.0.0.1:<port>`, not from a LAN IP or a
@@ -179,7 +179,7 @@ ymc config backup --backup-restore config.json.bak.<timestamp>
 
 ## `ymc update` does not update anything
 
-By design in v0.3.20: `ymc update [--check|--dry-run]` only **reports** the latest
+By design in v0.3.21: `ymc update [--check|--dry-run]` only **reports** the latest
 GitHub release (`No files were changed.`). To update, download the new release zip,
 verify `SHA256SUMS.txt`, and replace `ymc.exe` — your config directory is preserved.
 Step-by-step: [windows-install.md](windows-install.md#update).

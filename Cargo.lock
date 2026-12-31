@@ -107,7 +107,7 @@ dependencies = [
 
 [[package]]
 name = "app"
-version = "0.3.20"
+version = "0.3.21"
 dependencies = [
  "image",
  "player",
@@ -1885,7 +1885,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "player"
-version = "0.3.20"
+version = "0.3.21"
 dependencies = [
  "libc",
  "notify-rust",
@@ -1899,7 +1899,7 @@ dependencies = [
 
 [[package]]
 name = "plugins"
-version = "0.3.20"
+version = "0.3.21"
 dependencies = [
  "boa_engine",
  "player",
@@ -3351,7 +3351,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "store"
-version = "0.3.20"
+version = "0.3.21"
 dependencies = [
  "serde",
  "serde_json",
@@ -3957,7 +3957,7 @@ dependencies = [
 
 [[package]]
 name = "web-server"
-version = "0.3.20"
+version = "0.3.21"
 dependencies = [
  "axum",
  "futures-util",
@@ -4382,7 +4382,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "ymc"
-version = "0.3.20"
+version = "0.3.21"
 dependencies = [
  "app",
  "clap",
@@ -4400,7 +4400,7 @@ dependencies = [
 
 [[package]]
 name = "ymc-core"
-version = "0.3.20"
+version = "0.3.21"
 dependencies = [
  "serde",
  "serde_json",
@@ -4456,7 +4456,7 @@ dependencies = [
 
 [[package]]
 name = "ytmusic"
-version = "0.3.20"
+version = "0.3.21"
 dependencies = [
  "aes-gcm",
  "base64 0.23.1",

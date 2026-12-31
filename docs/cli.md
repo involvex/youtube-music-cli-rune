@@ -9,7 +9,7 @@
   **`--web`** → GUI plus web companion side by side.
 
 Every command below was verified against `src/cli.rs` and the `--help` output of the
-v0.3.20 release binary. Exit codes: `0` success, `1` runtime error (message on stderr),
+v0.3.21 release binary. Exit codes: `0` success, `1` runtime error (message on stderr),
 `2` argument parse error. `ymc doctor` exits `1` when a check fails.
 
 > **Global flags:** `-v/--volume`, `-s/--shuffle`, `-r/--repeat`, `-t/--theme`,
@@ -39,7 +39,7 @@ Shown by `ymc --help`:
 | `--stdin`               | Read play/download targets from stdin (place before subcommand)|
 | `-c, --continue`        | Resume playback instead of starting `TARGET` (before subcommand)|
 | `-h, --help`            | Print help                                                     |
-| `-V, --version`         | Print version (`ymc 0.3.20`)                                   |
+| `-V, --version`         | Print version (`ymc 0.3.21`)                                   |
 
 Examples:
 
@@ -383,7 +383,7 @@ ymc completions powershell > ymc-completions.ps1
 
 ### `update [VERSION] [--check] [--dry-run]`
 
-Report-only in v0.3.20: prints the current version and the latest GitHub release
+Report-only in v0.3.21: prints the current version and the latest GitHub release
 tag, then tells you to install that release or rebuild. `--check` and `--dry-run`
 both guarantee `No files were changed.` See
 [windows-install.md](windows-install.md#update) for the manual update steps.
