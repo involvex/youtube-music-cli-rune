@@ -1,62 +1,82 @@
-# youtube-music-cli-rune
+# YouTube Music CLI (Rune) — `ymc`
 
-Rust rebuild of [youtube-music-cli](https://github.com/involvex/youtube-music-cli) with a Rune desktop GUI and the same `ymc` headless commands. This repo is the Rust/Rune port; the TypeScript Ink app stays in [involvex/youtube-music-cli](https://github.com/involvex/youtube-music-cli). Both share `~/.youtube-music-cli` JSON (`config.json`, `player-state.json`, `favorites.json`, `history.json`, `credentials.json`, and related files). Timestamps in those files are ISO-8601 UTC.
+A Rust rebuild of [youtube-music-cli](https://github.com/involvex/youtube-music-cli) with a
+native Rune desktop GUI and the same headless `ymc` commands. Play music from YouTube Music
+in a fast desktop app or straight from your terminal — playback runs through
+[mpv](https://mpv.io), downloads through [yt-dlp](https://github.com/yt-dlp/yt-dlp).
+
+This repo (`involvex/youtube-music-cli-rune`, currently **v0.3.20**) is the Rust/Rune port.
+The original TypeScript/Ink app stays in
+[involvex/youtube-music-cli](https://github.com/involvex/youtube-music-cli). Both apps share
+the same data directory, so your config, favorites, history, and playlists carry over.
+
+![Search view: query "daft punk" with song results](docs/screenshots/gui-search.png)
+
+_The GUI (`ymc.exe` with no arguments) — search, queue, and player in one window. See the
+[home view](docs/screenshots/gui-home.png) for the trending dashboard._
+
+## Features
+
+- **Desktop GUI** — Home/trending, Search (songs, albums, artists, playlists), Queue,
+  Favorites, History, Lyrics, Radio, Downloads, Stats, Settings, and Chat in one window,
+  with a persistent player bar.
+- **Headless CLI** — search, play, playlist, radio, discover, lyrics, stats, recap, sync,
+  import, downloads, queue snapshots, plugins, logs, and more as `ymc` subcommands. Run
+  `ymc` with no subcommand to open the GUI.
+- **Playback via mpv** — detached mpv sessions with IPC; `pause`/`resume`/`skip`/`back` work
+  from any terminal. Optional sleep timer (`ymc sleep <minutes>`).
+- **Downloads via yt-dlp** — audio extraction with ID3 tags and album art, off by default
+  (`downloadsEnabled` in `config.json`).
+- **Cookie login** — sign in with a browser cookie export or directly from your browser;
+  liked songs, library playlists, and playlist sync unlock after login.
+- **Web companion** — serve the React web app and a WebSocket remote control
+  (`ymc --web` beside the GUI, or `ymc --web-only`), with optional bearer-token auth.
+- **Shared data with the TypeScript app** — both read and write
+  `%USERPROFILE%\.youtube-music-cli` (`config.json`, `player-state.json`, `favorites.json`,
+  `history.json`, `credentials.json`, and friends, with ISO-8601 UTC timestamps).
+- **Themes** — dark (default), light, midnight, matrix, dracula, nord, solarized,
+  catppuccin, custom.
+
+## Quick start (Windows)
+
+1. Download [`ymc-windows-x64.zip`](https://github.com/involvex/youtube-music-cli-rune/releases/tag/v0.3.20)
+   from the [v0.3.20 release](https://github.com/involvex/youtube-music-cli-rune/releases/tag/v0.3.20)
+   and verify it against `SHA256SUMS.txt` (one-liner in
+   [docs/windows-install.md](docs/windows-install.md)).
+2. Install the two runtime dependencies: [`mpv`](https://mpv.io) and
+   [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) — e.g. `winget install mpv-player.mpv-CI.MSVC`
+   and `python -m pip install --user yt-dlp`, or via Scoop. Details:
+   [docs/windows-install.md](docs/windows-install.md).
+3. Extract the zip (it contains a single `ymc.exe`) and run it:
+   - Double-click `ymc.exe` — or any shortcut to it — for the GUI.
+   - From a terminal: `ymc --help`, `ymc doctor`, `ymc search "daft punk"`.
+
+```powershell
+ymc doctor                      # check mpv / yt-dlp / config
+ymc search daft punk            # list matching songs
+ymc play dQw4w9WgXcQ            # play a video ID (mpv starts detached)
+ymc pause                       # control the running session from any terminal
+```
+
+Scoop and WinGet manifests for v0.3.20 live in [`packaging/`](packaging/) and point at the
+same release zip; `mpv` and `yt-dlp` remain runtime dependencies either way.
+
+## Documentation
+
+- [Windows installation, verification, update, uninstall](docs/windows-install.md)
+- [CLI reference — every command, flag, and example](docs/cli.md)
+- [Configuration, cookie login, and the web companion](docs/configuration.md)
+- [Troubleshooting](docs/troubleshooting.md)
+- [Contributing](CONTRIBUTING.md)
 
 ## Requirements
 
-- Rust nightly (edition 2024)
-- [Rune](https://github.com/anomalyco/rune) (`rune` CLI)
-- `mpv` and `yt-dlp` (Scoop is fine; optional `mpvPath` in `config.json`)
+- Windows 10/11 (the published build is `ymc-windows-x64.zip`)
+- [`mpv`](https://mpv.io) and [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) on `PATH`
+  (or set `mpvPath` in `config.json`)
+- For building from source: Rust nightly (edition 2024) and the
+  [Rune](https://github.com/anomalyco/rune) CLI — see [CONTRIBUTING.md](CONTRIBUTING.md)
 
-## Run
+## License
 
-```bash
-cargo run -p ymc -- config doctor --fix
-cargo run -p ymc -- search "daft punk"
-cargo run -p ymc -- play dQw4w9WgXcQ
-cargo run -p ymc -- play --continue
-cargo run -p ymc -- pause
-cargo run -p ymc -- login --cookies-file cookies.txt
-cargo run -p ymc -- login --cookies-from-browser chrome
-rune dev
-```
-
-No subcommand launches the GUI.
-
-GUI work is tracked in [ROADMAP.md](ROADMAP.md).
-
-## Login
-
-Cookie auth only:
-
-```bash
-ymc login --cookies-file cookies.txt
-ymc whoami
-```
-
-## Web companion
-
-```bash
-ymc --web-only --port 3000
-```
-
-Serves the existing React app from `web/dist` when present and speaks the original WebSocket protocol on `/ws`. Defaults are host `0.0.0.0` and port `3000`. Pass `--web-auth <token>` to require a bearer token. `ymc --web` starts the same server beside the GUI.
-
-## Package
-
-```bash
-rune bundle --package ymc --bin ymc --format win-zip
-```
-
-Scoop and WinGet manifests live in `packaging/` at version 0.3.20. `mpv` and `yt-dlp` remain runtime dependencies.
-
-## Releasing
-
-Bump `version` in `Cargo.toml` (and every crate's `Cargo.toml` plus the `packaging/` manifests) to match, then push a version tag:
-
-```bash
-git tag -a v0.3.20 -m "v0.3.20"
-git push origin v0.3.20
-```
-
-`.github/workflows/release.yml` runs on the tag: it verifies the tag matches `Cargo.toml`, tests, bundles with `rune bundle --format win-zip`, repacks the exe flat as `ymc-windows-x64.zip` (the asset name the Scoop/WinGet manifests point at) with `SHA256SUMS.txt`, and creates the GitHub release.
+MIT — see `Cargo.toml`. GUI work is tracked in [ROADMAP.md](ROADMAP.md).
