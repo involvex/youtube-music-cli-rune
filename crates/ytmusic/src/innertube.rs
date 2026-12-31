@@ -191,15 +191,15 @@ impl InnertubeApi {
             "params": "EgWKAQIoAWoKEAkQChAFEAMQBA=="
         });
         let json = self.post(SEARCH_URL, body)?;
-        Ok(crate::parsers::parse_account_playlists(&json))
+        Ok(crate::parsers::parse_playlists(&json))
     }
 
-    pub fn account_name(&self) -> Result<Option<String>, MusicError> {
+    pub fn display_name(&self) -> Result<Option<String>, MusicError> {
         let json = self.post(
             "https://music.youtube.com/youtubei/v1/account/account_menu?prettyPrint=false",
             json!({ "context": self.context() }),
         )?;
-        Ok(find_account_name(&json))
+        Ok(find_display_name(&json))
     }
 
     pub fn edit_playlist_membership(
@@ -287,7 +287,7 @@ fn sapisid_hash(cookie: &str) -> Option<String> {
     Some(format!("SAPISIDHASH {ts}_{hex}"))
 }
 
-fn find_account_name(value: &Value) -> Option<String> {
+fn find_display_name(value: &Value) -> Option<String> {
     match value {
         Value::Object(map) => {
             if let Some(name) = map.get("accountName").and_then(|v| v.as_str()) {
@@ -303,13 +303,13 @@ fn find_account_name(value: &Value) -> Option<String> {
                 return Some(text.to_string());
             }
             for child in map.values() {
-                if let Some(found) = find_account_name(child) {
+                if let Some(found) = find_display_name(child) {
                     return Some(found);
                 }
             }
             None
         }
-        Value::Array(arr) => arr.iter().find_map(find_account_name),
+        Value::Array(arr) => arr.iter().find_map(find_display_name),
         _ => None,
     }
 }

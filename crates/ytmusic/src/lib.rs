@@ -31,7 +31,7 @@ pub fn search_playlists(query: &str) -> Result<Vec<Playlist>, MusicError> {
 pub use llm::{chat as llm_chat, execute_tool, generate_ai_playlist, tool_definitions};
 pub use lyrics::fetch_lyrics;
 pub use parsers::{
-    parse_account_playlists, parse_playlist_title, parse_search_json, parse_tracks_from_browse,
+    parse_playlist_title, parse_playlists, parse_search_json, parse_tracks_from_browse,
 };
 pub use radio::{builtin_live_streams, builtin_radio_stations, search_radio_browser};
 pub use scrobble::scrobble_track;

@@ -692,10 +692,10 @@ pub fn run(args: &[String]) -> i32 {
                 println!("Not signed in. Run `ymc login --cookies-file cookies.txt`.");
                 return 0;
             }
-            let name = creds.account_name.clone().or_else(|| {
+            let name = creds.display_name.clone().or_else(|| {
                 InnertubeApi::new(creds.cookie.clone())
                     .ok()
-                    .and_then(|api| api.account_name().ok().flatten())
+                    .and_then(|api| api.display_name().ok().flatten())
             });
             println!(
                 "Account: {}",

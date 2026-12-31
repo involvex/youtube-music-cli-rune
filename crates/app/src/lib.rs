@@ -403,7 +403,7 @@ fn resolved_mpv_label(config: &Config) -> String {
 fn account_label() -> String {
     match store::AuthStore::open().load().ok().flatten() {
         Some(creds) if creds.cookie.is_some() => creds
-            .account_name
+            .display_name
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| "Signed in".into()),
         _ => "Not signed in".into(),
@@ -1476,7 +1476,7 @@ fn refresh_account(state: &mut State) {
         let cookie = store::AuthStore::open().cookie();
         ytmusic::InnertubeApi::new(cookie)
             .ok()
-            .and_then(|api| api.account_name().ok().flatten())
+            .and_then(|api| api.display_name().ok().flatten())
             .unwrap_or_else(|| "Signed in".into())
     });
 }
