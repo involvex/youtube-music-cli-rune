@@ -46,7 +46,7 @@
 - Plugin filesystem APIs are sandboxed to `plugins/<id>/data`; React plugin views are unsupported
 - Chat reads nested `config.json` `llm.apiKey` / `llm.endpoint` from the TypeScript app
 - App/tray icons live in `assets/` (`icon.ico`, `icon-*.png`); regenerate with `powershell -File scripts/generate-icons.ps1`. Window icon uses `rune::set_app_icon`; `rune.toml` `[bundle] icon` is `assets/icon.ico`
-- Headless mode is decided by the first argument only (`should_run_headless`): global flags before a subcommand (`ymc -v 80 play ...`) or an unknown command open the GUI in v0.3.20; flags after a subcommand are parse errors. Set volume/shuffle/repeat via GUI/`config.json`
+- Headless dispatch (`should_run_headless`) skips leading global flags and their values, then matches a known subcommand, help, or version; flags-only (`ymc --volume 50`) still launches the GUI. Unknown commands and unknown leading flags still open the GUI; flags after a subcommand remain parse errors
 - Release zip ships only `ymc.exe` (no `web/dist`): web companion `/` returns 404 until `web/` is built and `ymc` runs from the repo root
 
 ## Current work

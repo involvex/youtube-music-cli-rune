@@ -205,50 +205,108 @@ enum PluginCmd {
     Disable { id: String },
 }
 
+/// Keep in sync with the [`Commands`] variants.
+const HEADLESS_COMMANDS: &[&str] = &[
+    "play",
+    "search",
+    "playlist",
+    "suggestions",
+    "radio",
+    "discover",
+    "stations",
+    "live",
+    "trending",
+    "library",
+    "lyrics",
+    "sleep",
+    "chat",
+    "pause",
+    "resume",
+    "skip",
+    "back",
+    "queue",
+    "login",
+    "logout",
+    "whoami",
+    "download",
+    "stats",
+    "recap",
+    "sync",
+    "import",
+    "smart-playlist",
+    "config",
+    "logs",
+    "completions",
+    "update",
+    "plugins",
+    "doctor",
+    "help",
+    "--help",
+    "-h",
+    "--version",
+    "-V",
+];
+
+/// Headless when a known subcommand, help, or version appears after leading
+/// global flags (and their values). Flags-only invocations (`ymc --volume 50`)
+/// still launch the GUI. `--web-only` anywhere stays headless.
 pub fn should_run_headless(args: &[String]) -> bool {
-    matches!(
-        args.first().map(String::as_str),
-        Some(
-            "play"
-                | "search"
-                | "playlist"
-                | "suggestions"
-                | "radio"
-                | "discover"
-                | "stations"
-                | "live"
-                | "trending"
-                | "library"
-                | "lyrics"
-                | "sleep"
-                | "chat"
-                | "pause"
-                | "resume"
-                | "skip"
-                | "back"
-                | "queue"
-                | "login"
-                | "logout"
-                | "whoami"
-                | "download"
-                | "stats"
-                | "recap"
-                | "sync"
-                | "import"
-                | "smart-playlist"
-                | "config"
-                | "logs"
-                | "completions"
-                | "update"
-                | "plugins"
-                | "doctor"
-                | "help"
-                | "--help"
-                | "-h"
-                | "--version"
-                | "-V"
-        )
-    ) || args.iter().any(|a| a == "--web-only")
+    first_dispatch_token(args).is_some_and(|token| HEADLESS_COMMANDS.contains(&token))
+        || args.iter().any(|a| a == "--web-only")
+}
+
+fn first_dispatch_token(args: &[String]) -> Option<&str> {
+    let mut i = 0;
+    while i < args.len() {
+        let token = args[i].as_str();
+        if token == "--" {
+            return None;
+        }
+        if HEADLESS_COMMANDS.contains(&token) {
+            return Some(token);
+        }
+        match skip_global_flag(args, i) {
+            Some(consumed) => i += consumed,
+            None => return None,
+        }
+    }
+    None
+}
+
+fn skip_global_flag(args: &[String], i: usize) -> Option<usize> {
+    let token = args[i].as_str();
+    if let Some(rest) = token.strip_prefix("--") {
+        let (name, has_value) = match rest.split_once('=') {
+            Some((name, _)) => (name, true),
+            None => (rest, false),
+        };
+        return match name {
+            "volume" | "repeat" | "theme" | "web-auth" | "host" | "port" => {
+                Some(consume_flag_value(args, i, has_value))
+            }
+            "shuffle" | "web" | "web-only" | "stdin" | "continue" => Some(1),
+            _ => None,
+        };
+    }
+    let rest = token.strip_prefix('-').filter(|rest| !rest.is_empty())?;
+    if rest == "h" || rest == "V" {
+        return None;
+    }
+    if matches!(rest.chars().next(), Some('v' | 'r' | 't')) {
+        return Some(consume_flag_value(args, i, rest.len() > 1));
+    }
+    if rest.chars().all(|c| c == 's' || c == 'c') {
+        return Some(1);
+    }
+    None
+}
+
+fn consume_flag_value(args: &[String], i: usize, attached: bool) -> usize {
+    if attached || i + 1 >= args.len() {
+        1
+    } else {
+        2
+    }
 }
 
 fn session() -> PlayerSession {
@@ -1507,4 +1565,68 @@ fn timestamps_need_repair() -> bool {
             Some(serde_json::Value::Number(_)) => true,
             _ => false,
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_run_headless;
+
+    fn args(tokens: &[&str]) -> Vec<String> {
+        tokens.iter().map(|token| (*token).to_string()).collect()
+    }
+
+    fn assert_headless(tokens: &[&str]) {
+        assert!(
+            should_run_headless(&args(tokens)),
+            "expected headless: {tokens:?}"
+        );
+    }
+
+    fn assert_gui(tokens: &[&str]) {
+        assert!(
+            !should_run_headless(&args(tokens)),
+            "expected GUI: {tokens:?}"
+        );
+    }
+
+    #[test]
+    fn global_flags_before_subcommand_are_headless() {
+        assert_headless(&["--volume", "50", "play", "x"]);
+        assert_headless(&["--volume=50", "play", "x"]);
+        assert_headless(&["-v", "50", "play", "x"]);
+        assert_headless(&["-v50", "play", "x"]);
+        assert_headless(&["-s", "play", "x"]);
+        assert_headless(&["--shuffle", "--repeat", "all", "play", "x"]);
+        assert_headless(&["-r", "all", "-t", "dark", "search", "q"]);
+        assert_headless(&["--theme=dark", "doctor"]);
+        assert_headless(&["-c", "play"]);
+        assert_headless(&["--stdin", "play"]);
+        assert_headless(&["--volume", "50", "--help"]);
+        assert_headless(&["--web", "play", "x"]);
+        assert_headless(&["-sc", "play"]);
+    }
+
+    #[test]
+    fn flags_only_and_value_traps_open_gui() {
+        assert_gui(&[]);
+        assert_gui(&["--volume", "50"]);
+        assert_gui(&["--theme", "dark"]);
+        assert_gui(&["--theme", "play"]);
+        assert_gui(&["--web"]);
+        assert_gui(&["--web", "--host", "0.0.0.0", "--port", "3000"]);
+        assert_gui(&["--bogus", "play", "x"]);
+        assert_gui(&["--", "play"]);
+    }
+
+    #[test]
+    fn existing_headless_tokens_stay_headless() {
+        assert_headless(&["play", "x"]);
+        assert_headless(&["search", "q"]);
+        assert_headless(&["--help"]);
+        assert_headless(&["-h"]);
+        assert_headless(&["--version"]);
+        assert_headless(&["-V"]);
+        assert_headless(&["--web-only"]);
+        assert_headless(&["play", "--help"]);
+    }
 }
