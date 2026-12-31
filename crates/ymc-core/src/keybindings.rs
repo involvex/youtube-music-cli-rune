@@ -14,6 +14,7 @@ pub fn default_keybindings() -> HashMap<&'static str, Vec<&'static str>> {
         ("repeat", vec!["r"]),
         ("toggle_favorite", vec!["f"]),
         ("favorites_view", vec!["shift+f"]),
+        ("playlists_view", vec!["shift+p"]),
         ("history", vec!["shift+h"]),
         ("settings", vec![","]),
         ("stats", vec!["o"]),
@@ -53,8 +54,14 @@ mod tests {
     fn custom_overrides_defaults() {
         let mut custom = HashMap::new();
         custom.insert("next".into(), vec!["j".into()]);
-        assert_eq!(resolve_keybinding("next", Some(&custom)), vec!["j".to_string()]);
-        assert_eq!(resolve_keybinding("previous", Some(&custom)), vec!["b".to_string(), "left".to_string()]);
+        assert_eq!(
+            resolve_keybinding("next", Some(&custom)),
+            vec!["j".to_string()]
+        );
+        assert_eq!(
+            resolve_keybinding("previous", Some(&custom)),
+            vec!["b".to_string(), "left".to_string()]
+        );
     }
 
     #[test]

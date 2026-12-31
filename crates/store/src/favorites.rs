@@ -1,7 +1,7 @@
+use crate::StoreError;
 use crate::atomic::atomic_write;
 use crate::paths::favorites_file;
 use crate::player_state::now_iso;
-use crate::StoreError;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use ymc_core::types::Track;
@@ -13,7 +13,10 @@ struct FavoritesFile {
     schema_version: u32,
     #[serde(default)]
     tracks: Vec<Track>,
-    #[serde(default, deserialize_with = "ymc_core::timestamps::deserialize_timestamp")]
+    #[serde(
+        default,
+        deserialize_with = "ymc_core::timestamps::deserialize_timestamp"
+    )]
     last_updated: String,
 }
 
@@ -42,10 +45,14 @@ impl FavoritesStore {
         }
         let raw = std::fs::read_to_string(&self.path)?;
         if let Ok(file) = serde_json::from_str::<FavoritesFile>(&raw) {
-            return Ok(file.tracks);
+            return Ok(file.tracks.into_iter().map(Track::normalize).collect());
         }
         if let Ok(ids) = serde_json::from_str::<Vec<String>>(&raw) {
-            return Ok(ids.into_iter().map(Track::from_id).collect());
+            return Ok(ids
+                .into_iter()
+                .map(Track::from_id)
+                .map(Track::normalize)
+                .collect());
         }
         Ok(Vec::new())
     }

@@ -63,8 +63,23 @@ impl Track {
         if self.title.is_empty() {
             self.title = self.video_id.clone();
         }
+        if self.thumbnail.as_deref().is_none_or(|url| url.is_empty())
+            && is_youtube_video_id(&self.video_id)
+        {
+            self.thumbnail = Some(format!(
+                "https://i.ytimg.com/vi/{}/hqdefault.jpg",
+                self.video_id
+            ));
+        }
         self
     }
+}
+
+fn is_youtube_video_id(value: &str) -> bool {
+    value.len() == 11
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -168,6 +183,32 @@ impl SearchResponse {
                 _ => None,
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_derives_thumbnail_for_video_ids() {
+        let track = Track::from_id("dQw4w9wgGcQ").normalize();
+        assert_eq!(
+            track.thumbnail.as_deref(),
+            Some("https://i.ytimg.com/vi/dQw4w9wgGcQ/hqdefault.jpg")
+        );
+    }
+
+    #[test]
+    fn normalize_keeps_existing_thumbnail_and_skips_bad_ids() {
+        let mut track = Track::from_id("dQw4w9wgGcQ");
+        track.thumbnail = Some("https://example.com/art.jpg".into());
+        assert_eq!(
+            track.normalize().thumbnail.as_deref(),
+            Some("https://example.com/art.jpg")
+        );
+        assert!(Track::from_id("short").normalize().thumbnail.is_none());
+        assert!(Track::from_id("id1").normalize().thumbnail.is_none());
     }
 }
 

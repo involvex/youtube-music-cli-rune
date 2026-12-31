@@ -42,6 +42,7 @@
 - Detached mpv uses Windows named pipes `\\.\pipe\mpvsocket-{pid}-{session}`
 - Headless `pause`/`skip` reattach via `player-state.json` `ipcPath`
 - GUI view reads cached `State`; album art, history, and downloads refresh in `poll`, not in `view`
+- Row thumbnails fetch via `ytmusic::fetch_album_art` in `row_art_job`; Innertube parsing fills square art when present, otherwise `Track::normalize` derives `i.ytimg.com` URLs. Local playlists live in `config.json` and are edited through `store::PlaylistsStore`
 - Sleep timer persists in `sleep.json`; player poll pauses when it expires
 - Plugin filesystem APIs are sandboxed to `plugins/<id>/data`; React plugin views are unsupported
 - Chat reads nested `config.json` `llm.apiKey` / `llm.endpoint` from the TypeScript app
@@ -51,7 +52,7 @@
 
 ## Current work
 
-See root `ROADMAP.md`. GUI parity (settings, stats, radio, icon) is implemented; remaining share work is under Later. GUI + headless CLI share `~/.youtube-music-cli`. Own repo: `involvex/youtube-music-cli-rune`.
+See root `ROADMAP.md`. Playlist manager, thumbnails, and targeted GUI polish shipped; remaining share work is under Later. GUI + headless CLI share `~/.youtube-music-cli`. Own repo: `involvex/youtube-music-cli-rune`.
 
 ## Learned preferences
 

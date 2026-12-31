@@ -5,8 +5,8 @@ mod cookies;
 mod downloads;
 mod import;
 mod innertube;
-mod lyrics;
 mod llm;
+mod lyrics;
 mod parsers;
 mod radio;
 mod scrobble;
@@ -20,7 +20,7 @@ pub use album_art::fetch_album_art;
 pub use browser::extract_browser_cookies;
 pub use cookies::{parse_cookies_file, parse_netscape_cookies};
 pub use downloads::{
-    download_track, file_url, local_file_for, parse_ytdlp_progress, DownloadOptions,
+    DownloadOptions, download_track, file_url, local_file_for, parse_ytdlp_progress,
 };
 pub use import::import_playlist;
 pub use innertube::InnertubeApi;
@@ -28,13 +28,15 @@ pub use innertube::InnertubeApi;
 pub fn search_playlists(query: &str) -> Result<Vec<Playlist>, MusicError> {
     InnertubeApi::new(store::AuthStore::open().cookie())?.search_playlists(query)
 }
-pub use lyrics::fetch_lyrics;
 pub use llm::{chat as llm_chat, execute_tool, generate_ai_playlist, tool_definitions};
-pub use parsers::{parse_account_playlists, parse_search_json, parse_tracks_from_browse};
+pub use lyrics::fetch_lyrics;
+pub use parsers::{
+    parse_account_playlists, parse_playlist_title, parse_search_json, parse_tracks_from_browse,
+};
 pub use radio::{builtin_live_streams, builtin_radio_stations, search_radio_browser};
 pub use scrobble::scrobble_track;
 pub use sync::{pull_playlist, push_playlist};
-pub use ytdlp::YtDlpApi;
+pub use ytdlp::{YtDlpApi, fetch_track};
 
 use thiserror::Error;
 use ymc_core::types::{Playlist, SearchResponse, Track};

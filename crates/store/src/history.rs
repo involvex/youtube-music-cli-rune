@@ -1,7 +1,7 @@
+use crate::StoreError;
 use crate::atomic::atomic_write;
 use crate::paths::history_file;
 use crate::player_state::now_iso;
-use crate::StoreError;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use ymc_core::smart::HistoryEntry;
@@ -14,7 +14,10 @@ struct HistoryFile {
     schema_version: u32,
     #[serde(default)]
     entries: Vec<HistoryEntry>,
-    #[serde(default, deserialize_with = "ymc_core::timestamps::deserialize_timestamp")]
+    #[serde(
+        default,
+        deserialize_with = "ymc_core::timestamps::deserialize_timestamp"
+    )]
     last_updated: String,
 }
 
@@ -43,7 +46,15 @@ impl HistoryStore {
         }
         let raw = std::fs::read_to_string(&self.path)?;
         Ok(serde_json::from_str::<HistoryFile>(&raw)
-            .map(|f| f.entries)
+            .map(|f| {
+                f.entries
+                    .into_iter()
+                    .map(|mut entry| {
+                        entry.track = entry.track.normalize();
+                        entry
+                    })
+                    .collect()
+            })
             .unwrap_or_default())
     }
 

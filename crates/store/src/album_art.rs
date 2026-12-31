@@ -16,3 +16,10 @@ pub fn store_bytes(video_id: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
     Ok(path)
 }
 
+pub fn remove(video_id: &str) -> std::io::Result<()> {
+    let path = cache_path(video_id);
+    if path.exists() {
+        std::fs::remove_file(path)?;
+    }
+    Ok(())
+}

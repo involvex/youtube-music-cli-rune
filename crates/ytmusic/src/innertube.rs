@@ -1,6 +1,6 @@
 use crate::parsers::{parse_search_json, parse_tracks_from_browse};
 use crate::{MusicApi, MusicError};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sha1::Digest;
 use ymc_core::types::{Playlist, SearchResponse, Track};
 
@@ -89,7 +89,8 @@ impl MusicApi for InnertubeApi {
         let json = self.post(BROWSE_URL, body)?;
         Ok(Playlist {
             playlist_id: playlist_id.to_string(),
-            name: playlist_id.to_string(),
+            name: crate::parsers::parse_playlist_title(&json)
+                .unwrap_or_else(|| playlist_id.to_string()),
             tracks: parse_tracks_from_browse(&json),
             ..Playlist::default()
         })
@@ -178,7 +179,9 @@ impl InnertubeApi {
     }
 
     pub fn get_new_releases(&self) -> Result<Vec<Track>, MusicError> {
-        Ok(parse_tracks_from_browse(&self.browse("FEmusic_new_releases")?))
+        Ok(parse_tracks_from_browse(
+            &self.browse("FEmusic_new_releases")?,
+        ))
     }
 
     pub fn search_playlists(&self, query: &str) -> Result<Vec<Playlist>, MusicError> {
@@ -211,10 +214,7 @@ impl InnertubeApi {
         }
         if !removes.is_empty() {
             let browse = self.playlist(playlist_id)?;
-            let json = self.browse(&format!(
-                "VL{}",
-                playlist_id.trim_start_matches("VL")
-            ))?;
+            let json = self.browse(&format!("VL{}", playlist_id.trim_start_matches("VL")))?;
             let set_ids = collect_set_video_ids(&json);
             for id in removes {
                 if let Some(set_id) = set_ids.get(id) {

@@ -50,9 +50,8 @@ fn tray_menu(playing: bool) -> Vec<TrayItem> {
 }
 
 fn tray_icon() -> TrayIcon {
-    TrayIcon::from_png(TRAY_ICON_PNG).unwrap_or_else(|_| {
-        TrayIcon::rgba(16, 16, vec![220u8, 40, 40, 255].repeat(16 * 16))
-    })
+    TrayIcon::from_png(TRAY_ICON_PNG)
+        .unwrap_or_else(|_| TrayIcon::rgba(16, 16, vec![220u8, 40, 40, 255].repeat(16 * 16)))
 }
 
 pub fn apply_window_icon() {
@@ -140,7 +139,6 @@ fn record_play() {
             .map(|s| s.config.extra)
             .unwrap_or_default();
         ytmusic::scrobble_track(&track, &extra);
-        let _ = ytmusic::fetch_album_art(&track.video_id, track.thumbnail.as_deref());
     }
 }
 
