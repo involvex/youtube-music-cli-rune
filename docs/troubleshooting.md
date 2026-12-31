@@ -155,9 +155,11 @@ ymc config backup --backup-restore config.json.bak.<timestamp>
   build it (`cd web; bun install; bun run build`) or rebuild `ymc` so the embed
   picks up `web\dist`. See [configuration.md](configuration.md#web-companion).
 - **`401 web auth required`:** you started the server with `--web-auth` and the
-  client sent no/wrong `Authorization: Bearer <token>`. Note the bundled browser UI
-  sends no token in v0.3.21 — for browser-only use, drop `--web-auth` and bind to
-  `127.0.0.1` instead.
+  client sent no/wrong token. Browsers get a sign-in form at `/` (or open
+  `http://<host>:<port>/?token=<token>` once to set the session cookie);
+  scripts/curl can send `Authorization: Bearer <token>` or `?token=<token>`
+  on `/health`, `/audio`, and `/ws`. See
+  [configuration.md](configuration.md#auth---web-auth-and-origins).
 - **`403 origin not allowed`:** the page origin is not loopback. Open the UI from
   `http://localhost:<port>` / `http://127.0.0.1:<port>`, not from a LAN IP or a
   proxied hostname.

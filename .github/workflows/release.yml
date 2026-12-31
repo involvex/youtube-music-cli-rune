@@ -124,8 +124,9 @@ jobs:
             Verify the download against `SHA256SUMS.txt`. Scoop and WinGet manifests for
             this version live in `packaging/` in this repo.
 
-            The web companion UI is embedded in `ymc.exe`. `--web-auth` still requires an
-            `Authorization` header, which the bundled browser UI does not send.
+            The web companion UI is embedded in `ymc.exe`. `--web-auth <token>` guards
+            the UI, `/health`, `/audio`, and `/ws`; browsers sign in via the login
+            page or a `?token=<token>` link.
             See CHANGELOG.md for the full notes.
           files: |
             ymc-windows-x64.zip

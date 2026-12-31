@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { webSocketProtocols } from "../auth";
 import type { ClientMessage, ServerMessage } from "../types";
 
 interface UseWebSocketOptions {
@@ -106,7 +107,10 @@ export function useWebSocket(url: string, options: UseWebSocketOptions = {}) {
           ? target
           : `ws://${window.location.host}/ws`;
 
-      const ws = new WebSocket(wsUrl);
+      const protocols = webSocketProtocols();
+      const ws = protocols
+        ? new WebSocket(wsUrl, protocols)
+        : new WebSocket(wsUrl);
       wsRef.current = ws;
 
       ws.onopen = () => {

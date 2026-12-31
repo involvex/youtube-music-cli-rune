@@ -40,32 +40,32 @@ future versions) round-trip safely. Timestamps must be ISO-8601 UTC
 Created on first save (by the GUI, a `--fix` doctor run, or any command that
 writes settings). Keys (camelCase, with defaults):
 
-| Key                                       | Default                  | Meaning                                                  |
-| ----------------------------------------- | ------------------------ | -------------------------------------------------------- |
-| `theme`                                   | `"dark"`                 | Theme name — valid values listed below                   |
-| `volume`                                  | `70`                     | Playback volume `0`–`100`                                |
-| `playlists`                               | `[]`                     | Local playlists (also imports/smart playlists land here) |
-| `history`, `searchHistory`                | `[]`                     | Recent history/search strings                            |
-| `repeat`                                  | `"off"`                  | `off`, `all`, `one`                                      |
-| `shuffle`                                 | `false`                  | Shuffle on                                               |
-| `streamQuality`                           | `"high"`                 | `low`, `medium`, or `high` — yt-dlp audio format for playback and downloads |
-| `audioNormalization`                      | `false`                  | mpv loudness normalization                               |
-| `gaplessPlayback`                         | `true`                   | Gapless transitions                                      |
-| `crossfadeDuration`, `volumeFadeDuration` | `0.0`                    | Fade lengths in seconds                                  |
+| Key                                       | Default                  | Meaning                                                                                          |
+| ----------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------ |
+| `theme`                                   | `"dark"`                 | Theme name — valid values listed below                                                           |
+| `volume`                                  | `70`                     | Playback volume `0`–`100`                                                                        |
+| `playlists`                               | `[]`                     | Local playlists (also imports/smart playlists land here)                                         |
+| `history`, `searchHistory`                | `[]`                     | Recent history/search strings                                                                    |
+| `repeat`                                  | `"off"`                  | `off`, `all`, `one`                                                                              |
+| `shuffle`                                 | `false`                  | Shuffle on                                                                                       |
+| `streamQuality`                           | `"high"`                 | `low`, `medium`, or `high` — yt-dlp audio format for playback and downloads                      |
+| `audioNormalization`                      | `false`                  | mpv loudness normalization                                                                       |
+| `gaplessPlayback`                         | `true`                   | Gapless transitions                                                                              |
+| `crossfadeDuration`, `volumeFadeDuration` | `0.0`                    | Fade lengths in seconds                                                                          |
 | `equalizerPreset`                         | `"flat"`                 | `flat`, `bass_boost`, `bright`, `vocal`, or `warm` (legacy `bass`/`treble`/`custom` still apply) |
-| `notifications`                           | `false`                  | Desktop notifications                                    |
-| `discordRichPresence`                     | `false`                  | Discord presence integration                             |
-| `proxy`                                   | —                        | Proxy URL for network calls                              |
-| `cookiesFile`                             | —                        | Default cookies file for downloads                       |
-| `cookiesFromBrowser`                      | —                        | Default browser for download cookies (e.g. `"chrome"`)   |
-| `downloadsEnabled`                        | `false`                  | **Must be `true` before `ymc download` works**           |
-| `downloadDirectory`                       | `<config dir>\downloads` | Where downloads are written                              |
-| `downloadFormat`                          | `"mp3"`                  | `mp3`, `flac`, `ogg`, or `m4a`                           |
-| `preferLocalPlayback`                     | `true`                   | Play downloaded files locally when available             |
-| `mpvExtraArgs`                            | —                        | Extra arguments passed to mpv                            |
-| `mpvPath`                                 | —                        | Explicit mpv executable (searched first — see below)     |
-| `subtitlesEnabled`                        | `false`                  | Show subtitles                                           |
-| `llmEnabled`                              | `false`                  | Enable LLM features                                      |
+| `notifications`                           | `false`                  | Desktop notifications                                                                            |
+| `discordRichPresence`                     | `false`                  | Discord presence integration                                                                     |
+| `proxy`                                   | —                        | Proxy URL for network calls                                                                      |
+| `cookiesFile`                             | —                        | Default cookies file for downloads                                                               |
+| `cookiesFromBrowser`                      | —                        | Default browser for download cookies (e.g. `"chrome"`)                                           |
+| `downloadsEnabled`                        | `false`                  | **Must be `true` before `ymc download` works**                                                   |
+| `downloadDirectory`                       | `<config dir>\downloads` | Where downloads are written                                                                      |
+| `downloadFormat`                          | `"mp3"`                  | `mp3`, `flac`, `ogg`, or `m4a`                                                                   |
+| `preferLocalPlayback`                     | `true`                   | Play downloaded files locally when available                                                     |
+| `mpvExtraArgs`                            | —                        | Extra arguments passed to mpv                                                                    |
+| `mpvPath`                                 | —                        | Explicit mpv executable (searched first — see below)                                             |
+| `subtitlesEnabled`                        | `false`                  | Show subtitles                                                                                   |
+| `llmEnabled`                              | `false`                  | Enable LLM features                                                                              |
 
 Valid `theme` values: `dark`, `light`, `midnight`, `matrix`, `dracula`,
 `nord`, `solarized`, `catppuccin`, `custom`. `ymc config doctor --fix` resets
@@ -191,12 +191,14 @@ Defaults: host `0.0.0.0`, port `3000`. On start it prints
 
 Endpoints:
 
-- `GET /health` → `ok`
+- `GET /health` → `ok` (auth-guarded when `--web-auth` is set)
 - `GET /ws` → WebSocket; sends `{"type":"event","event":"connected"}` then
   `state-update` payloads (current track, queue, volume, progress, …) about
   once per second, and accepts `command`, `search-request`,
   `favorites-request`, radio, config, and import messages.
-- `GET /audio?id=<videoId>` → yt-dlp-resolved audio proxy for the web player.
+- `GET /audio?id=<videoId>` → yt-dlp-resolved audio proxy for the web player
+  (auth-guarded when `--web-auth` is set; `v=` and the older `videoId=` alias
+  are also accepted).
 - Everything else → the web UI. A local `web\dist` (current working directory
   or next to `ymc.exe`) is served when present; otherwise the UI embedded in
   `ymc.exe` is used. Release builds embed the production `web/` bundle, so `/`
@@ -212,24 +214,41 @@ ymc --web-only
 
 ### Auth (`--web-auth`) and origins
 
-With `--web-auth <token>`, the WebSocket upgrade must carry
-`Authorization: Bearer <token>`:
+With `--web-auth <token>`, every endpoint — the bundled UI, `/health`,
+`/audio`, and the `/ws` WebSocket — requires that token. A token is accepted
+from any of these sources:
 
-| Situation                      | Result                             |
-| ------------------------------ | ---------------------------------- |
-| No token header                | `401 web auth required`            |
-| Wrong token                    | `401 web auth required`            |
-| Correct token                  | Connected; first frame `connected` |
-| Origin is not localhost-family | `403 origin not allowed`           |
+| Source                                               | Used by                                             |
+| ---------------------------------------------------- | --------------------------------------------------- |
+| `Authorization: Bearer <token>` header               | API/script clients (also on `/health` and `/audio`) |
+| `?token=<token>` query parameter                     | Browser sign-in links, `<audio>` playback, curl     |
+| `ymc-token.<base64url(token)>` WebSocket subprotocol | Bundled browser UI (browsers cannot set headers)    |
+| `ymc_web_token` cookie                               | Browser session after a `?token=` visit or login    |
 
-Only loopback origins are accepted (`http://localhost:*`,
-`http://127.0.0.1:*`, `http://[::1]:*`, or the same host as the `Host`
-header); CORS follows the same rule. Note the bundled browser UI opens its
-socket with the browser WebSocket API, which cannot set an `Authorization`
-header — in v0.3.21 the web UI sends no token, so with `--web-auth` set the
-_browser_ UI socket is rejected (`401`). Use `--web-auth` to protect
-non-browser/API clients, and prefer `--host 127.0.0.1` when only you should
-reach the UI.
+| Situation                                                   | Result                                 |
+| ----------------------------------------------------------- | -------------------------------------- |
+| No/wrong token on `/health`, `/audio`, `/ws`, or UI assets  | `401 web auth required`                |
+| Browser navigation to a page without a token                | `401` with a sign-in form (login page) |
+| Correct token via any source above                          | Request proceeds; WebSocket connects   |
+| Origin is not localhost-family (valid token, `/ws` upgrade) | `403 origin not allowed`               |
+
+Browser flow: open `http://<host>:<port>/?token=<token>` once (or use the
+login page served at `/` when no token is present). The server sets an
+`HttpOnly`, `SameSite=Strict` session cookie (12 h), the web app captures
+the token from the URL into `sessionStorage`, strips it from the address
+bar, and then offers it on the WebSocket handshake as the
+`ymc-token.<base64url>` subprotocol and on `/audio` requests as `?token=`.
+A `#token=<token>` fragment link works the same way client-side; the server
+never sees fragments. The server keeps no access log, so tokens in query
+strings or subprotocols are not written to server logs — still prefer the
+subprotocol/cookie paths and treat the token like a password.
+
+Only loopback origins are accepted on the WebSocket upgrade
+(`http://localhost:*`, `http://127.0.0.1:*`, `http://[::1]:*`, or the same
+host as the `Host` header); CORS follows the same rule, and CORS preflight
+(`OPTIONS`) requests are exempt from the token check. Without `--web-auth`,
+all endpoints stay open exactly as before — prefer `--host 127.0.0.1` when
+only you should reach the UI.
 
 ### Network warnings
 
