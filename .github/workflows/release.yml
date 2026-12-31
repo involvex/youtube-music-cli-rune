@@ -29,9 +29,19 @@ jobs:
         shell: pwsh
         run: |
           $tag = "${{ github.ref_name }}" -replace '^v', ''
-          $cargo = Get-Content Cargo.toml -Raw
-          if ($cargo -notmatch '(?m)^version = "([^"]+)"') { throw "no version found in Cargo.toml" }
-          $version = $Matches[1]
+          $inWorkspacePackage = $false
+          $version = $null
+          foreach ($line in Get-Content Cargo.toml) {
+            if ($line -match '^\[') {
+              $inWorkspacePackage = ($line -eq '[workspace.package]')
+              continue
+            }
+            if ($inWorkspacePackage -and $line -match '^version\s*=\s*"([^"]+)"') {
+              $version = $Matches[1]
+              break
+            }
+          }
+          if (-not $version) { throw "no version found in [workspace.package] of Cargo.toml" }
           if ($tag -ne $version) {
             throw "tag $tag does not match Cargo.toml version $version - bump the version (and the packaging/ manifests) before tagging"
           }
