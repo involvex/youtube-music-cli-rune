@@ -700,15 +700,11 @@ fn poll(state: &mut State, _now: f64, tx: &mut Tx) -> bool {
                     state.row_art.insert(id, Pixels::from_rgba(w, h, rgba));
                 }
                 RowArtResult::FetchFailed => {
-                    let attempts = state.row_art_attempts.entry(id.clone()).or_insert(0);
-                    *attempts = attempts.saturating_add(1);
-                    if *attempts >= 3 {
-                        state.row_art_tried.insert(id);
-                    }
+                    note_row_art_failure(state, id);
                 }
                 RowArtResult::DecodeFailed => {
                     let _ = store::remove_album_art(&id);
-                    state.row_art_tried.insert(id);
+                    note_row_art_failure(state, id);
                 }
             }
         }
@@ -964,6 +960,14 @@ fn request_row_art(state: &mut State) {
             )
             .collect()
     });
+}
+
+fn note_row_art_failure(state: &mut State, id: String) {
+    let attempts = state.row_art_attempts.entry(id.clone()).or_insert(0);
+    *attempts = attempts.saturating_add(1);
+    if *attempts >= 3 {
+        state.row_art_tried.insert(id);
+    }
 }
 
 fn decode_art(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
@@ -1774,5 +1778,26 @@ mod tests {
         assert!(rt.find("playlist-detail").is_some());
         assert!(rt.find("playlist-play").is_some());
         assert!(rt.find("queue-pane").is_some());
+    }
+
+    #[test]
+    fn row_art_decode_failure_retries_before_giving_up() {
+        let mut state = State::default();
+        let id = "decode-retry".to_string();
+        let _ = store::remove_album_art(&id);
+
+        note_row_art_failure(&mut state, id.clone());
+        assert!(
+            !state.row_art_tried.contains(&id),
+            "first decode failure should stay eligible for retry"
+        );
+        note_row_art_failure(&mut state, id.clone());
+        assert!(!state.row_art_tried.contains(&id));
+        note_row_art_failure(&mut state, id.clone());
+        assert!(
+            state.row_art_tried.contains(&id),
+            "third failure should stop retrying for this session"
+        );
+        assert_eq!(state.row_art_attempts.get(&id), Some(&3));
     }
 }
