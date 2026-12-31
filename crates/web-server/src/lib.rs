@@ -1,21 +1,26 @@
+use axum::Router;
 use axum::body::Body;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use axum::Router;
 use futures_util::{SinkExt, StreamExt};
+use include_dir::{Dir, include_dir};
 use player::PlayerSession;
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use store::{ConfigStore, FavoritesStore};
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::services::ServeDir;
+use ymc_core::mpv_args::ytdl_format_for_quality;
 use ymc_core::parse::watch_url;
 use ytmusic::{builtin_live_streams, default_api, search_radio_browser};
+
+static EMBEDDED_WEB: Dir<'_> = include_dir!("$OUT_DIR/embedded-web");
 
 #[derive(Clone)]
 struct AppState {
@@ -28,7 +33,11 @@ pub fn serve_blocking(host: &str, port: u16) -> Result<(), String> {
     serve_blocking_auth(host, port, None)
 }
 
-pub fn serve_blocking_auth(host: &str, port: u16, auth_token: Option<String>) -> Result<(), String> {
+pub fn serve_blocking_auth(
+    host: &str,
+    port: u16,
+    auth_token: Option<String>,
+) -> Result<(), String> {
     let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
     rt.block_on(serve_auth(host, port, auth_token))
 }
@@ -45,33 +54,7 @@ pub async fn serve_auth(host: &str, port: u16, auth_token: Option<String>) -> Re
         allowed_origins: default_origins(port),
         auth_token,
     };
-    let web_dir = std::env::current_dir()
-        .unwrap_or_default()
-        .join("web")
-        .join("dist");
-    let mut app = Router::new()
-        .route("/ws", get(ws_handler))
-        .route("/health", get(|| async { "ok" }))
-        .route("/audio", get(audio_handler))
-        .with_state(state)
-        .layer(
-            CorsLayer::new()
-                .allow_origin(AllowOrigin::predicate(|origin, _| {
-                    origin
-                        .to_str()
-                        .ok()
-                        .is_some_and(|value| {
-                            value.starts_with("http://localhost:")
-                                || value.starts_with("http://127.0.0.1:")
-                                || value.starts_with("http://[::1]:")
-                        })
-                }))
-                .allow_methods(tower_http::cors::Any)
-                .allow_headers(tower_http::cors::Any),
-        );
-    if web_dir.exists() {
-        app = app.fallback_service(ServeDir::new(web_dir));
-    }
+    let app = companion_router(state);
     let addr: SocketAddr = format!("{host}:{port}")
         .parse()
         .map_err(|e| format!("bad bind address: {e}"))?;
@@ -79,9 +62,93 @@ pub async fn serve_auth(host: &str, port: u16, auth_token: Option<String>) -> Re
         .await
         .map_err(|e| e.to_string())?;
     println!("Web companion listening on http://{addr}");
-    axum::serve(listener, app)
-        .await
-        .map_err(|e| e.to_string())
+    axum::serve(listener, app).await.map_err(|e| e.to_string())
+}
+
+fn companion_router(state: AppState) -> Router {
+    let app = Router::new()
+        .route("/ws", get(ws_handler))
+        .route("/health", get(|| async { "ok" }))
+        .route("/audio", get(audio_handler))
+        .with_state(state)
+        .layer(
+            CorsLayer::new()
+                .allow_origin(AllowOrigin::predicate(|origin, _| {
+                    origin.to_str().ok().is_some_and(|value| {
+                        value.starts_with("http://localhost:")
+                            || value.starts_with("http://127.0.0.1:")
+                            || value.starts_with("http://[::1]:")
+                    })
+                }))
+                .allow_methods(tower_http::cors::Any)
+                .allow_headers(tower_http::cors::Any),
+        );
+    if let Some(web_dir) = disk_web_dir() {
+        app.fallback_service(ServeDir::new(web_dir).append_index_html_on_directories(true))
+    } else {
+        app.fallback(embedded_static)
+    }
+}
+
+fn disk_web_dir() -> Option<PathBuf> {
+    let cwd = std::env::current_dir()
+        .unwrap_or_default()
+        .join("web")
+        .join("dist");
+    if cwd.join("index.html").is_file() {
+        return Some(cwd);
+    }
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(Path::to_path_buf))?;
+    let beside_exe = exe_dir.join("web").join("dist");
+    if beside_exe.join("index.html").is_file() {
+        Some(beside_exe)
+    } else {
+        None
+    }
+}
+
+async fn embedded_static(uri: Uri) -> Response {
+    let path = uri.path().trim_start_matches('/');
+    let candidate = if path.is_empty() { "index.html" } else { path };
+    if let Some(file) = EMBEDDED_WEB.get_file(candidate) {
+        return embedded_file_response(file.path().to_string_lossy().as_ref(), file.contents());
+    }
+    if let Some(file) = EMBEDDED_WEB.get_file("index.html") {
+        return embedded_file_response("index.html", file.contents());
+    }
+    (StatusCode::NOT_FOUND, "web ui not bundled").into_response()
+}
+
+fn embedded_file_response(path: &str, bytes: &[u8]) -> Response {
+    Response::builder()
+        .status(StatusCode::OK)
+        .header("content-type", mime_for_path(path))
+        .body(Body::from(bytes.to_vec()))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+fn mime_for_path(path: &str) -> &'static str {
+    match Path::new(path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "html" => "text/html; charset=utf-8",
+        "js" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "json" | "webmanifest" => "application/json",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "ico" => "image/x-icon",
+        "woff2" => "font/woff2",
+        "map" => "application/json",
+        _ => "application/octet-stream",
+    }
 }
 
 fn default_origins(port: u16) -> Vec<String> {
@@ -149,7 +216,9 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
     let (mut sender, mut receiver) = socket.split();
     let _ = sender
         .send(Message::Text(
-            json!({"type":"event","event":"connected"}).to_string().into(),
+            json!({"type":"event","event":"connected"})
+                .to_string()
+                .into(),
         ))
         .await;
     send_state(&mut sender, &state).await;
@@ -255,15 +324,16 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                         station.get("id").and_then(|v| v.as_str()),
                     ) {
                         let _ = state.player.lock().expect("player").play_url(url, name);
-                        let _ = store::RadioHistoryStore::open().push(ymc_core::types::RadioStation {
-                            id: id.to_string(),
-                            name: name.to_string(),
-                            stream_url: url.to_string(),
-                            region: None,
-                            genre: None,
-                            source: Some("web".into()),
-                            stationuuid: None,
-                        });
+                        let _ =
+                            store::RadioHistoryStore::open().push(ymc_core::types::RadioStation {
+                                id: id.to_string(),
+                                name: name.to_string(),
+                                stream_url: url.to_string(),
+                                region: None,
+                                genre: None,
+                                source: Some("web".into()),
+                                stationuuid: None,
+                            });
                     }
                 }
                 send_state(&mut sender, &state).await;
@@ -289,7 +359,10 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                 }
             }
             Some("import-request") => {
-                let source = value.get("source").and_then(|v| v.as_str()).unwrap_or("youtube");
+                let source = value
+                    .get("source")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("youtube");
                 let url = value.get("url").and_then(|v| v.as_str()).unwrap_or("");
                 let name = value.get("name").and_then(|v| v.as_str());
                 match ytmusic::import_playlist(source, url, name) {
@@ -329,14 +402,9 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
     }
 }
 
-
-
 fn handle_command(state: &AppState, action: Option<&Value>) {
     let Some(action) = action else { return };
-    let kind = action
-        .get("type")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
+    let kind = action.get("type").and_then(|v| v.as_str()).unwrap_or("");
     let player = state.player.lock().expect("player");
     match kind {
         "PAUSE" | "pause" => {
@@ -398,9 +466,7 @@ async fn send_state(
             "repeat": snap.repeat.as_str(),
         }
     });
-    let _ = sender
-        .send(Message::Text(payload.to_string().into()))
-        .await;
+    let _ = sender.send(Message::Text(payload.to_string().into())).await;
 }
 
 #[derive(Deserialize)]
@@ -445,15 +511,25 @@ async fn audio_handler(Query(query): Query<AudioQuery>) -> Response {
 }
 
 fn resolve_stream_url(video_id: &str) -> Result<String, String> {
-    let output = std::process::Command::new(if cfg!(windows) { "yt-dlp.exe" } else { "yt-dlp" })
-        .args(["-g", "-f", "bestaudio", &watch_url(video_id)])
-        .output()
-        .or_else(|_| {
-            std::process::Command::new("yt-dlp")
-                .args(["-g", "-f", "bestaudio", &watch_url(video_id)])
-                .output()
-        })
-        .map_err(|e| e.to_string())?;
+    let format = ytdl_format_for_quality(
+        ConfigStore::open()
+            .ok()
+            .and_then(|store| store.config.stream_quality)
+            .as_deref(),
+    );
+    let output = std::process::Command::new(if cfg!(windows) {
+        "yt-dlp.exe"
+    } else {
+        "yt-dlp"
+    })
+    .args(["-g", "-f", format, &watch_url(video_id)])
+    .output()
+    .or_else(|_| {
+        std::process::Command::new("yt-dlp")
+            .args(["-g", "-f", format, &watch_url(video_id)])
+            .output()
+    })
+    .map_err(|e| e.to_string())?;
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).into());
     }
@@ -502,5 +578,43 @@ mod tests {
         assert!(is_safe_stream_url(
             "https://rr1---sn-abc.googlevideo.com/videoplayback"
         ));
+    }
+
+    fn test_router() -> Router {
+        companion_router(AppState {
+            player: Arc::new(Mutex::new(PlayerSession::new(Default::default()))),
+            allowed_origins: default_origins(3000),
+            auth_token: None,
+        })
+    }
+
+    #[tokio::test]
+    async fn get_root_returns_index_html_without_repo_cwd() {
+        use http_body_util::BodyExt;
+        use tower::ServiceExt;
+
+        let original = std::env::current_dir().unwrap();
+        let tmp = std::env::temp_dir().join(format!("ymc-web-cwd-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&tmp);
+        std::env::set_current_dir(&tmp).unwrap();
+        let response = test_router()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let _ = std::env::set_current_dir(original);
+        let _ = std::fs::remove_dir_all(&tmp);
+        assert_eq!(status, StatusCode::OK);
+        let html = String::from_utf8_lossy(&bytes);
+        assert!(
+            html.contains("<html") || html.contains("<!doctype") || html.contains("<!DOCTYPE"),
+            "expected index HTML, got: {html}"
+        );
     }
 }

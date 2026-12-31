@@ -35,7 +35,7 @@ rune check                    # full Rune project check
 rune doctor                   # environment sanity (dx fallback warning is expected)
 ```
 
-Web companion frontend (optional; output goes to `web/dist`, which is gitignored):
+Web companion frontend (optional for local GUI/CLI work; output goes to `web/dist`, which is gitignored). Release CI builds this bundle and embeds it in `ymc.exe`:
 
 ```powershell
 cd web
@@ -128,7 +128,8 @@ The script:
 
 - Requires a clean tree on `main`, a version greater than the current one, and
   an unused `vX.Y.Z` tag
-- Bumps `[workspace.package]`, Scoop/WinGet version strings and download URLs
+- Bumps `[workspace.package]`, Scoop/WinGet version strings and download URLs,
+  and version pins in `README.md` / `docs/`
 - Inserts a `CHANGELOG.md` section grouped from conventional commits since the
   previous tag, then opens the changelog in `$env:EDITOR` (or Notepad)
 - Runs `cargo test --workspace` unless `-SkipTests`
@@ -144,9 +145,10 @@ exists after CI publishes `SHA256SUMS.txt`. After the GitHub release appears,
 pin that hash in both `packaging/` manifests in a follow-up
 `chore(packaging): pin vX.Y.Z release hashes…` commit.
 
-`.github/workflows/release.yml` verifies the tag matches `[workspace.package]`,
-tests, bundles with `rune bundle --format win-zip`, repacks the exe flat as
-`ymc-windows-x64.zip` with `SHA256SUMS.txt`, and creates the GitHub release.
+`.github/workflows/release.yml` verifies the tag and `packaging/` manifests,
+builds the web companion, tests, runs a full `rune check`, bundles with
+`rune bundle --format win-zip`, repacks the exe flat as `ymc-windows-x64.zip`
+with `SHA256SUMS.txt`, and creates the GitHub release.
 Do not create tags/releases from ordinary feature PRs. If a push fails after
 the release commit and tag already exist, `git push` the branch and tag by
 hand; do not re-run the script.

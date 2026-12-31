@@ -31,7 +31,7 @@ Shown by `ymc --help`:
 | `-s, --shuffle`         | Shuffle on for `play` (place before the subcommand)            |
 | `-r, --repeat <REPEAT>` | `off`, `all`, or `one` for `play` (place before the subcommand)|
 | `-t, --theme <THEME>`   | Theme name saved to `config.json` by `play` (before subcommand)|
-| `--web`                 | Also start the web companion next to the GUI                   |
+| `--web`                 | Also start the web companion next to the GUI. Ignored with a headless subcommand unless `--web-only` is used |
 | `--web-only`            | Start only the web companion (headless)                        |
 | `--web-auth <TOKEN>`    | Require this bearer token for web-companion WebSocket clients  |
 | `--host <HOST>`         | Web companion bind host (default `0.0.0.0`)                    |
@@ -159,7 +159,8 @@ playlists. Without login it fails with
 ### `lyrics`
 
 Prints synced (line-timed) or plain lyrics for the current track, or
-`No lyrics found`. Fails with `Nothing is playing` when idle.
+`No lyrics found`. Timed lines print as `[mm:ss] text`. Fails with
+`Nothing is playing` when idle.
 
 ### `chat [PROMPT]...`
 
@@ -238,6 +239,7 @@ otherwise it fails with
 ymc download dQw4w9WgXcQ            # video ID / URL
 ymc download PLxxxxxxxxxxxxxxxx     # playlist (local or remote)
 ymc download --stdin                # targets from stdin, one per line
+ymc --stdin download                # same, using the global --stdin flag
 ```
 
 `TARGET` may be a video ID/URL, a playlist ID, or a local playlist name/ID. Files are
@@ -258,7 +260,7 @@ ymc stats --share                   # also copy it to the clipboard (clip.exe)
 
 ### `recap [--year <YEAR>] [--all] [--no-open]`
 
-Writes an HTML recap (`recap-<year>.html`, default year `2026` in v0.3.20, or
+Writes an HTML recap (`recap-<year>.html`, defaulting to the current UTC year, or
 `recap-all.html` with `--all`) into the config directory, prints its path, and opens
 it in the default browser unless `--no-open` is given.
 

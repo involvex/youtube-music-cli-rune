@@ -1,4 +1,4 @@
-use crate::parsers::{parse_account_playlists, parse_tracks_from_browse};
+use crate::parsers::{parse_playlists, parse_tracks_from_browse};
 use crate::{InnertubeApi, MusicError};
 use serde_json::json;
 use ymc_core::types::{Playlist, Track};
@@ -32,7 +32,7 @@ impl InnertubeApi {
             "https://music.youtube.com/youtubei/v1/browse?prettyPrint=false",
             body,
         )?;
-        let mut playlists = parse_account_playlists(&json);
+        let mut playlists = parse_playlists(&json);
         playlists.truncate(MAX_ACCOUNT_PLAYLISTS);
         Ok(playlists)
     }

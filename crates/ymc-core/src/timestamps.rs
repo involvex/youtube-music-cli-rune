@@ -1,7 +1,7 @@
 //! UTC ISO-8601 timestamps shared with the TypeScript app (`Date#toISOString`).
 
-use serde::de::Deserializer;
 use serde::Deserialize;
+use serde::de::Deserializer;
 use serde_json::Value;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -15,6 +15,17 @@ pub fn now_millis() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
+}
+
+/// UTC calendar year for an epoch-millisecond instant.
+pub fn utc_year_from_millis(ms: i64) -> i32 {
+    let days = ms.div_euclid(86_400_000);
+    civil_from_days(days).0
+}
+
+/// Current UTC calendar year.
+pub fn current_utc_year() -> i32 {
+    utc_year_from_millis(now_millis())
 }
 
 /// Format epoch milliseconds as a UTC ISO-8601 timestamp with millisecond precision.
@@ -76,7 +87,9 @@ pub fn normalize_timestamp_value(value: &Value) -> Option<String> {
     }
 }
 
-pub fn deserialize_timestamp<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+pub fn deserialize_timestamp<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<String, D::Error> {
     let value = Value::deserialize(deserializer)?;
     Ok(normalize_or_keep(&value))
 }
@@ -113,7 +126,10 @@ fn looks_like_iso(raw: &str) -> bool {
 }
 
 fn parse_epoch_ms(raw: &str) -> Option<i64> {
-    if raw.chars().all(|c| c.is_ascii_digit() || c == '-' || c == '.') {
+    if raw
+        .chars()
+        .all(|c| c.is_ascii_digit() || c == '-' || c == '.')
+    {
         if let Ok(n) = raw.parse::<i64>() {
             return Some(epoch_number_to_millis(n));
         }
@@ -236,13 +252,11 @@ mod tests {
 
     #[test]
     fn deserialize_accepts_iso_and_epoch_string() {
-        let iso: Stamp = serde_json::from_str(r#"{"played_at":"2026-07-26T03:52:45.931Z"}"#).unwrap();
+        let iso: Stamp =
+            serde_json::from_str(r#"{"played_at":"2026-07-26T03:52:45.931Z"}"#).unwrap();
         assert_eq!(iso.played_at, "2026-07-26T03:52:45.931Z");
         let epoch: Stamp = serde_json::from_str(r#"{"played_at":"1798654487"}"#).unwrap();
-        assert_eq!(
-            epoch.played_at,
-            iso_from_millis(1_798_654_487_000)
-        );
+        assert_eq!(epoch.played_at, iso_from_millis(1_798_654_487_000));
         let number: Stamp = serde_json::from_str(r#"{"played_at":1798654487}"#).unwrap();
         assert_eq!(number.played_at, epoch.played_at);
     }

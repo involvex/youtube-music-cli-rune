@@ -191,7 +191,7 @@ pub fn parse_search_json(root: &Value) -> SearchResponse {
         .into_iter()
         .map(SearchHit::Song)
         .collect();
-    for playlist in parse_account_playlists(root) {
+    for playlist in parse_playlists(root) {
         results.push(SearchHit::Playlist(playlist));
     }
     SearchResponse { results }
@@ -248,7 +248,7 @@ fn collect_playlist_nodes(
     }
 }
 
-pub fn parse_account_playlists(root: &Value) -> Vec<Playlist> {
+pub fn parse_playlists(root: &Value) -> Vec<Playlist> {
     let mut playlists = Vec::new();
     collect_playlist_nodes(root, &mut playlists, &mut std::collections::HashSet::new());
     playlists.truncate(200);

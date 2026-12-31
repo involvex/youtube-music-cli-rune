@@ -62,7 +62,7 @@ impl Nav {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SearchFilter {
     Songs,
     Albums,
@@ -307,10 +307,10 @@ impl Default for State {
             gapless_playback: config.gapless_playback.unwrap_or(true),
             crossfade_duration: config.crossfade_duration.unwrap_or(0.0),
             volume_fade_duration: config.volume_fade_duration.unwrap_or(0.0),
-            equalizer_preset: config
-                .equalizer_preset
-                .clone()
-                .unwrap_or_else(|| "flat".into()),
+            equalizer_preset: ymc_core::canonical_equalizer_preset(
+                config.equalizer_preset.as_deref().unwrap_or("flat"),
+            )
+            .to_string(),
             prefer_local_playback: config.prefer_local_playback.unwrap_or(true),
             subtitles_enabled: config.subtitles_enabled.unwrap_or(false),
             downloads_enabled: config.downloads_enabled.unwrap_or(false),
@@ -403,7 +403,7 @@ fn resolved_mpv_label(config: &Config) -> String {
 fn account_label() -> String {
     match store::AuthStore::open().load().ok().flatten() {
         Some(creds) if creds.cookie.is_some() => creds
-            .account_name
+            .display_name
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| "Signed in".into()),
         _ => "Not signed in".into(),
@@ -1415,6 +1415,7 @@ pub fn start_download(state: &mut State, track: Track) {
     }
     let directory = state.download_directory.text.trim().to_string();
     let format = state.download_format.clone();
+    let stream_quality = state.stream_quality.clone();
     let cookies_file = nonempty(&state.cookies_path.text);
     let cookies_from_browser = nonempty(&state.cookies_browser.text);
     state.status = "Downloading…".into();
@@ -1422,6 +1423,7 @@ pub fn start_download(state: &mut State, track: Track) {
         let options = ytmusic::DownloadOptions {
             directory: directory.into(),
             format,
+            stream_quality: Some(stream_quality),
             cookies_file,
             cookies_from_browser,
         };
@@ -1474,7 +1476,7 @@ fn refresh_account(state: &mut State) {
         let cookie = store::AuthStore::open().cookie();
         ytmusic::InnertubeApi::new(cookie)
             .ok()
-            .and_then(|api| api.account_name().ok().flatten())
+            .and_then(|api| api.display_name().ok().flatten())
             .unwrap_or_else(|| "Signed in".into())
     });
 }
@@ -1543,7 +1545,11 @@ pub fn export_stats(state: &mut State) {
 }
 
 pub fn generate_recap(state: &mut State, all: bool) {
-    let year = if all { 0 } else { 2026 };
+    let year = if all {
+        0
+    } else {
+        ymc_core::timestamps::current_utc_year()
+    };
     let html = ymc_core::stats::recap_html(&state.stats, year);
     let path = store::config_dir().join(if all {
         "recap-all.html".into()
@@ -1604,6 +1610,38 @@ mod tests {
         assert_eq!(rt.state.nav, Nav::Search as usize);
         assert!(rt.find("search-input").is_some());
         assert!(rt.find("search-filter-songs").is_some());
+        assert!(rt.find("search-filter-albums").is_some());
+        assert!(rt.find("search-filter-artists").is_some());
+        assert!(rt.find("search-filter-playlists").is_some());
+    }
+
+    #[test]
+    fn tapping_album_and_artist_search_filters() {
+        let mut rt = Runtime::new(
+            State::default(),
+            view::view,
+            (1100.0, 720.0),
+            Env::new(true, 2.0),
+        );
+        rt.frame(0.0);
+        let (x, y) = rt.find("nav-search").expect("nav-search");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        let (x, y) = rt
+            .find("search-filter-albums")
+            .expect("search-filter-albums");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.search_filter, SearchFilter::Albums);
+        let (x, y) = rt
+            .find("search-filter-artists")
+            .expect("search-filter-artists");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.search_filter, SearchFilter::Artists);
     }
 
     #[test]

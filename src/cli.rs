@@ -1,5 +1,5 @@
 use clap::{CommandFactory, Parser, Subcommand};
-use clap_complete::{generate, Shell};
+use clap_complete::{Shell, generate};
 use player::PlayerSession;
 use std::io::{self, Read, Write};
 use std::path::Path;
@@ -9,12 +9,12 @@ use store::{
 };
 use ymc_core::parse::{parse_play_target_line, parse_playlist_id};
 use ymc_core::queue::{collect_queue_tracks, parse_queue_file, queue_to_m3u8};
-use ymc_core::smart::{apply_smart_rule, SmartRule};
+use ymc_core::smart::{SmartRule, apply_smart_rule};
 use ymc_core::stats::{compute_stats, recap_html, share_text};
 use ymc_core::types::{RepeatMode, Track};
 use ytmusic::{
-    default_api, download_track, extract_browser_cookies, parse_cookies_file, DownloadOptions,
-    InnertubeApi,
+    DownloadOptions, InnertubeApi, default_api, download_track, extract_browser_cookies,
+    parse_cookies_file,
 };
 
 #[derive(Parser, Debug)]
@@ -48,17 +48,25 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Commands {
-    Play { target: Option<String> },
-    Search { query: Vec<String> },
+    Play {
+        target: Option<String>,
+    },
+    Search {
+        query: Vec<String>,
+    },
     Playlist {
         id: Option<String>,
         #[arg(long)]
         name: Option<String>,
     },
     Suggestions,
-    Radio { id: String },
+    Radio {
+        id: String,
+    },
     Discover,
-    Stations { query: Option<String> },
+    Stations {
+        query: Option<String>,
+    },
     Live,
     Trending,
     Library,
@@ -67,8 +75,12 @@ enum Commands {
     Resume,
     Skip,
     Back,
-    Sleep { minutes: u64 },
-    Chat { prompt: Vec<String> },
+    Sleep {
+        minutes: u64,
+    },
+    Chat {
+        prompt: Vec<String>,
+    },
     Queue {
         #[command(subcommand)]
         action: QueueCmd,
@@ -130,7 +142,9 @@ enum Commands {
         #[arg(long)]
         set_path: Option<String>,
     },
-    Completions { shell: Shell },
+    Completions {
+        shell: Shell,
+    },
     Update {
         version: Option<String>,
         #[arg(long)]
@@ -151,7 +165,9 @@ enum QueueCmd {
         format: Option<String>,
         path: Option<String>,
     },
-    Import { path: String },
+    Import {
+        path: String,
+    },
     Snapshot {
         #[command(subcommand)]
         action: SnapshotCmd,
@@ -327,14 +343,14 @@ fn print_tracks(tracks: &[Track]) {
 }
 
 pub fn run(args: &[String]) -> i32 {
-    let cli = match Cli::try_parse_from(std::iter::once("ymc".to_string()).chain(args.iter().cloned()))
-    {
-        Ok(cli) => cli,
-        Err(err) => {
-            let _ = err.print();
-            return if err.use_stderr() { 2 } else { 0 };
-        }
-    };
+    let cli =
+        match Cli::try_parse_from(std::iter::once("ymc".to_string()).chain(args.iter().cloned())) {
+            Ok(cli) => cli,
+            Err(err) => {
+                let _ = err.print();
+                return if err.use_stderr() { 2 } else { 0 };
+            }
+        };
 
     if cli.web_only {
         let host = cli.host.unwrap_or_else(|| "0.0.0.0".into());
@@ -448,7 +464,13 @@ pub fn run(args: &[String]) -> i32 {
             if id.as_deref() == Some("list") || (id.is_none() && name.is_none()) {
                 let config = ConfigStore::open().map(|s| s.config).unwrap_or_default();
                 for (i, pl) in config.playlists.iter().enumerate() {
-                    println!("{}. {} [{}] ({} tracks)", i + 1, pl.name, pl.playlist_id, pl.tracks.len());
+                    println!(
+                        "{}. {} [{}] ({} tracks)",
+                        i + 1,
+                        pl.name,
+                        pl.playlist_id,
+                        pl.tracks.len()
+                    );
                 }
                 return 0;
             }
@@ -539,26 +561,26 @@ pub fn run(args: &[String]) -> i32 {
             }
             0
         }
-        Some(Commands::Trending) => match InnertubeApi::new(AuthStore::open().cookie())
-            .and_then(|api| api.get_trending())
-        {
-            Ok(tracks) => {
-                print_tracks(&tracks);
-                0
+        Some(Commands::Trending) => {
+            match InnertubeApi::new(AuthStore::open().cookie()).and_then(|api| api.get_trending()) {
+                Ok(tracks) => {
+                    print_tracks(&tracks);
+                    0
+                }
+                Err(err) => {
+                    eprintln!("{err}");
+                    1
+                }
             }
-            Err(err) => {
-                eprintln!("{err}");
-                1
-            }
-        },
+        }
         Some(Commands::Library) => {
             let Some(cookie) = AuthStore::open().cookie() else {
                 eprintln!("Sign in first: ymc login --cookies-file cookies.txt");
                 return 1;
             };
-            match InnertubeApi::new(Some(cookie)).and_then(|api| {
-                Ok((api.liked_songs()?, api.library_playlists()?))
-            }) {
+            match InnertubeApi::new(Some(cookie))
+                .and_then(|api| Ok((api.liked_songs()?, api.library_playlists()?)))
+            {
                 Ok((liked, playlists)) => {
                     println!("Liked songs: {}", liked.len());
                     print_tracks(&liked.into_iter().take(20).collect::<Vec<_>>());
@@ -583,7 +605,7 @@ pub fn run(args: &[String]) -> i32 {
                 Ok(lyrics) => {
                     if let Some(lines) = lyrics.synced {
                         for line in lines {
-                            println!("{}", line.text);
+                            println!("{}", ymc_core::lyrics::format_lyric_line(&line, true));
                         }
                     } else if let Some(plain) = lyrics.plain {
                         println!("{plain}");
@@ -670,16 +692,21 @@ pub fn run(args: &[String]) -> i32 {
                 println!("Not signed in. Run `ymc login --cookies-file cookies.txt`.");
                 return 0;
             }
-            let name = creds.account_name.clone().or_else(|| {
+            let name = creds.display_name.clone().or_else(|| {
                 InnertubeApi::new(creds.cookie.clone())
                     .ok()
-                    .and_then(|api| api.account_name().ok().flatten())
+                    .and_then(|api| api.display_name().ok().flatten())
             });
-            println!("Account: {}", name.unwrap_or_else(|| "YouTube account".into()));
+            println!(
+                "Account: {}",
+                name.unwrap_or_else(|| "YouTube account".into())
+            );
             println!("Signed in: {}", creds.signed_in_at);
             0
         }
-        Some(Commands::Download { target, stdin }) => download_cmd(target, stdin),
+        Some(Commands::Download { target, stdin }) => {
+            download_cmd(target, download_wants_stdin(cli.stdin, stdin))
+        }
         Some(Commands::Stats { share, export }) => {
             let entries = HistoryStore::open().load().unwrap_or_default();
             let text = share_text(&compute_stats(&entries));
@@ -701,7 +728,11 @@ pub fn run(args: &[String]) -> i32 {
         }
         Some(Commands::Recap { year, all, no_open }) => {
             let entries = HistoryStore::open().load().unwrap_or_default();
-            let year = if all { 0 } else { year.unwrap_or(2026) };
+            let year = if all {
+                0
+            } else {
+                year.unwrap_or_else(ymc_core::timestamps::current_utc_year)
+            };
             let html = recap_html(&compute_stats(&entries), year);
             let path = store::config_dir().join(if all {
                 "recap-all.html".into()
@@ -952,19 +983,29 @@ fn resolve_download_tracks(target: &str) -> Vec<Track> {
     vec![Track::from_id(target)]
 }
 
+fn download_wants_stdin(global: bool, local: bool) -> bool {
+    global || local
+}
+
 fn download_cmd(target: Option<String>, stdin: bool) -> i32 {
     let config = ConfigStore::open().map(|s| s.config).unwrap_or_default();
     if !config.downloads_enabled.unwrap_or(false) {
         eprintln!("Downloads are disabled. Set downloadsEnabled in config.json, then retry.");
         return 1;
     }
-    let dir = config
-        .download_directory
-        .clone()
-        .unwrap_or_else(|| store::config_dir().join("downloads").to_string_lossy().into());
+    let dir = config.download_directory.clone().unwrap_or_else(|| {
+        store::config_dir()
+            .join("downloads")
+            .to_string_lossy()
+            .into()
+    });
     let options = DownloadOptions {
         directory: dir.into(),
-        format: config.download_format.clone().unwrap_or_else(|| "mp3".into()),
+        format: config
+            .download_format
+            .clone()
+            .unwrap_or_else(|| "mp3".into()),
+        stream_quality: config.stream_quality.clone(),
         cookies_file: config.cookies_file.clone(),
         cookies_from_browser: config.cookies_from_browser.clone(),
     };
@@ -1013,7 +1054,9 @@ fn sync_cmd(
     };
     match target.as_deref() {
         None | Some("help") => {
-            println!("ymc sync list | ymc sync search <query> | ymc sync <playlist-id> | ymc sync push <id>");
+            println!(
+                "ymc sync list | ymc sync search <query> | ymc sync <playlist-id> | ymc sync push <id>"
+            );
             0
         }
         Some("list") => {
@@ -1037,7 +1080,12 @@ fn sync_cmd(
             match ytmusic::search_playlists(&q) {
                 Ok(playlists) => {
                     for pl in playlists {
-                        println!("{} [{}] ({} tracks)", pl.name, pl.playlist_id, pl.tracks.len());
+                        println!(
+                            "{} [{}] ({} tracks)",
+                            pl.name,
+                            pl.playlist_id,
+                            pl.tracks.len()
+                        );
                     }
                     0
                 }
@@ -1048,13 +1096,7 @@ fn sync_cmd(
             }
         }
         Some("push") => {
-            let Some(id) = query.clone().or(name.clone()).or_else(|| {
-                store
-                    .config
-                    .playlists
-                    .first()
-                    .map(|p| p.playlist_id.clone())
-            }) else {
+            let Some(id) = sync_push_target(query.clone(), name.clone()) else {
                 eprintln!("Usage: ymc sync push <id> --on-conflict abort|remote|local");
                 return 1;
             };
@@ -1084,6 +1126,13 @@ fn sync_cmd(
             }
         }
     }
+}
+
+fn sync_push_target(query: Option<String>, name: Option<String>) -> Option<String> {
+    query
+        .or(name)
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
 }
 
 fn resolve_sync_id(arg: &str, playlists: &[ymc_core::types::Playlist]) -> String {
@@ -1129,7 +1178,10 @@ fn smart_cmd(action: Option<SmartCmd>) -> i32 {
             };
             for rule in rules {
                 let tracks = apply_smart_rule(&entries, rule, None, 0);
-                store.config.playlists.retain(|p| p.playlist_id != rule.id());
+                store
+                    .config
+                    .playlists
+                    .retain(|p| p.playlist_id != rule.id());
                 store.config.playlists.push(ymc_core::types::Playlist {
                     playlist_id: rule.id().into(),
                     name: rule.id().replace('_', " "),
@@ -1359,7 +1411,9 @@ fn update_cmd(version: Option<String>, check: bool, dry_run: bool) -> i32 {
             if check || dry_run {
                 println!("No files were changed.");
             } else {
-                println!("Install the matching ymc binary from that release, or rebuild this checkout.");
+                println!(
+                    "Install the matching ymc binary from that release, or rebuild this checkout."
+                );
             }
             0
         }
@@ -1438,7 +1492,11 @@ fn doctor_config(fix: bool) -> i32 {
             if version_ok {
                 println!("[ok] mpv -> {}", resolved.path.display());
             } else {
-                println!("[warn] mpv -> {} ( --version failed)", resolved.path.display());
+                println!(
+                    "[warn] mpv -> {} ( --version failed)",
+                    resolved.path.display()
+                );
+                ok = false;
             }
         }
         Err(err) => {
@@ -1628,5 +1686,33 @@ mod tests {
         assert_headless(&["-V"]);
         assert_headless(&["--web-only"]);
         assert_headless(&["play", "--help"]);
+    }
+
+    #[test]
+    fn download_honors_global_or_local_stdin() {
+        assert!(super::download_wants_stdin(true, false));
+        assert!(super::download_wants_stdin(false, true));
+        assert!(!super::download_wants_stdin(false, false));
+    }
+
+    #[test]
+    fn bare_sync_push_requires_an_id() {
+        assert_eq!(super::sync_push_target(None, None), None);
+        assert_eq!(
+            super::sync_push_target(Some("1".into()), None).as_deref(),
+            Some("1")
+        );
+        assert_eq!(
+            super::sync_push_target(None, Some("Road trip".into())).as_deref(),
+            Some("Road trip")
+        );
+    }
+
+    #[test]
+    fn recap_default_year_tracks_the_clock() {
+        assert_eq!(ymc_core::timestamps::utc_year_from_millis(0), 1970);
+        let ms = ymc_core::parse_timestamp_ms("2026-07-26T03:52:45.931Z").unwrap();
+        assert_eq!(ymc_core::timestamps::utc_year_from_millis(ms), 2026);
+        assert!(ymc_core::timestamps::current_utc_year() >= 2026);
     }
 }

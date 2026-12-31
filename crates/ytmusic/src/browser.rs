@@ -11,7 +11,7 @@ pub fn extract_browser_cookies(browser: &str) -> Result<String, MusicError> {
         "chrome" | "firefox" | "edge" | "brave" | "opera" | "vivaldi" | "chromium"
     ) {
         return Err(MusicError::Message(format!(
-            "unsupported browser '{browser}'. Use chrome, firefox, edge, or brave."
+            "unsupported browser '{browser}'. Use chrome, firefox, edge, brave, opera, vivaldi, or chromium."
         )));
     }
     if let Some(cookie) = extract_via_ytdlp(&browser) {

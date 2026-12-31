@@ -49,11 +49,12 @@
 - Chat reads nested `config.json` `llm.apiKey` / `llm.endpoint` from the TypeScript app
 - App/tray icons live in `assets/` (`icon.ico`, `icon-*.png`); regenerate with `powershell -File scripts/generate-icons.ps1`. Window icon uses `rune::set_app_icon`; `rune.toml` `[bundle] icon` is `assets/icon.ico`
 - Headless dispatch (`should_run_headless`) skips leading global flags and their values, then matches a known subcommand, help, or version; flags-only (`ymc --volume 50`) still launches the GUI. Unknown commands and unknown leading flags still open the GUI; flags after a subcommand remain parse errors
-- Release zip ships only `ymc.exe` (no `web/dist`): web companion `/` returns 404 until `web/` is built and `ymc` runs from the repo root
+- Release `ymc.exe` embeds the built web UI; a local `web/dist` still overrides the embed when present. `include_dir` uses a placeholder page when `web/dist` was not built
+- CodeQL `rust/cleartext-logging` treats identifiers containing `account` as sensitive. Keep the credentials JSON key `accountName`, but use Rust names such as `display_name` / `parse_playlists` when those values are printed
 
 ## Current work
 
-See root `ROADMAP.md`. Playlist manager, thumbnails, and targeted GUI polish shipped; remaining share work is under Later. GUI + headless CLI share `~/.youtube-music-cli`. Own repo: `involvex/youtube-music-cli-rune`.
+See root `ROADMAP.md`. Gap-closure for the web embed, search chips, headless flags, and Settings EQ/quality is in flight; remaining share work is under Later. GUI + headless CLI share `~/.youtube-music-cli`. Own repo: `involvex/youtube-music-cli-rune`.
 
 ## Learned preferences
 

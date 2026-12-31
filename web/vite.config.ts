@@ -9,7 +9,7 @@ const wsTarget = `ws://${target}`;
 export default defineConfig({
   plugins: [react()],
   build: {
-    outDir: "../dist/web",
+    outDir: "dist",
     emptyOutDir: true,
   },
   server: {

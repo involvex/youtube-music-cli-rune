@@ -1,5 +1,5 @@
-use crate::album_art::fetch_album_art;
 use crate::MusicError;
+use crate::album_art::fetch_album_art;
 use lofty::config::WriteOptions;
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::picture::{MimeType, Picture, PictureType};
@@ -15,6 +15,7 @@ use ymc_core::types::Track;
 pub struct DownloadOptions {
     pub directory: PathBuf,
     pub format: String,
+    pub stream_quality: Option<String>,
     pub cookies_file: Option<String>,
     pub cookies_from_browser: Option<String>,
 }
@@ -42,6 +43,8 @@ pub fn download_track(track: &Track, options: &DownloadOptions) -> Result<PathBu
         "--continue".to_string(),
         "--newline".to_string(),
         "--progress".to_string(),
+        "-f".to_string(),
+        ymc_core::ytdl_format_for_quality(options.stream_quality.as_deref()).to_string(),
         "-x".to_string(),
         "--audio-format".to_string(),
         ext.to_string(),
@@ -111,7 +114,11 @@ pub fn parse_ytdlp_progress(line: &str) -> Option<f32> {
 }
 
 fn run_ytdlp(args: &[String], mut on_progress: impl FnMut(f32)) -> Result<(), MusicError> {
-    let bin = if cfg!(windows) { "yt-dlp.exe" } else { "yt-dlp" };
+    let bin = if cfg!(windows) {
+        "yt-dlp.exe"
+    } else {
+        "yt-dlp"
+    };
     let mut child = Command::new(bin)
         .args(args)
         .stdout(Stdio::piped())
@@ -186,8 +193,14 @@ mod tests {
             parse_ytdlp_progress("[download]  12.3% of 3.21MiB at 1.00MiB/s ETA 00:02"),
             Some(12.3)
         );
-        assert_eq!(parse_ytdlp_progress("[download] 100% of 3.21MiB"), Some(100.0));
-        assert_eq!(parse_ytdlp_progress("[ExtractAudio] Destination: a.mp3"), None);
+        assert_eq!(
+            parse_ytdlp_progress("[download] 100% of 3.21MiB"),
+            Some(100.0)
+        );
+        assert_eq!(
+            parse_ytdlp_progress("[ExtractAudio] Destination: a.mp3"),
+            None
+        );
     }
 }
 

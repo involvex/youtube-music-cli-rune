@@ -52,7 +52,11 @@ pub fn clean_track_name(title: &str, artist: &str) -> String {
                 "remastered",
             ]
             .iter()
-            .any(|w| lower.split(|c: char| !c.is_ascii_alphanumeric()).any(|p| p == *w));
+            .any(|w| {
+                lower
+                    .split(|c: char| !c.is_ascii_alphanumeric())
+                    .any(|p| p == *w)
+            });
             if !closed || !noisy {
                 cleaned.push(ch);
                 cleaned.push_str(&inner);
@@ -69,7 +73,10 @@ pub fn clean_track_name(title: &str, artist: &str) -> String {
         let prefix_candidates = [" - ", " – ", " — ", ": "];
         for sep in prefix_candidates {
             let prefix = format!("{artist}{sep}");
-            if cleaned.to_ascii_lowercase().starts_with(&prefix.to_ascii_lowercase()) {
+            if cleaned
+                .to_ascii_lowercase()
+                .starts_with(&prefix.to_ascii_lowercase())
+            {
                 return cleaned[prefix.len()..].trim().to_string();
             }
         }
@@ -102,7 +109,11 @@ pub fn parse_lrc(raw: &str) -> Vec<LyricLine> {
             });
         }
     }
-    lines.sort_by(|a, b| a.time.partial_cmp(&b.time).unwrap_or(std::cmp::Ordering::Equal));
+    lines.sort_by(|a, b| {
+        a.time
+            .partial_cmp(&b.time)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     lines
 }
 
@@ -111,6 +122,16 @@ fn parse_lrc_time(stamp: &str) -> Option<f64> {
     let minutes: f64 = min.parse().ok()?;
     let seconds: f64 = rest.parse().ok()?;
     Some(minutes * 60.0 + seconds)
+}
+
+pub fn format_lyric_line(line: &LyricLine, timed: bool) -> String {
+    if !timed {
+        return line.text.clone();
+    }
+    let total = line.time.max(0.0).floor() as u64;
+    let minutes = total / 60;
+    let seconds = total % 60;
+    format!("[{minutes:02}:{seconds:02}] {}", line.text)
 }
 
 pub fn current_line_index(lines: &[LyricLine], current_time: f64) -> Option<usize> {
@@ -143,5 +164,17 @@ mod tests {
         assert_eq!(lines.len(), 2);
         assert_eq!(current_line_index(&lines, 13.0), Some(0));
         assert_eq!(current_line_index(&lines, 16.0), Some(1));
+    }
+
+    #[test]
+    fn formats_timed_lyric_lines() {
+        let line = LyricLine {
+            time: 75.4,
+            text: "Hello".into(),
+            end_time: None,
+            words: None,
+        };
+        assert_eq!(format_lyric_line(&line, true), "[01:15] Hello");
+        assert_eq!(format_lyric_line(&line, false), "Hello");
     }
 }
