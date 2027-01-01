@@ -125,6 +125,9 @@ impl IpcClient {
     }
 
     pub fn observe(&mut self) -> Result<(), PlayerError> {
+        // Drain each reply before sending the next command: undrained
+        // observe replies would otherwise be consumed as the reply to the
+        // next get_property call, misaligning every later read.
         for (id, name) in [
             (1, "time-pos"),
             (2, "pause"),
@@ -135,8 +138,9 @@ impl IpcClient {
             let payload = json!({ "command": ["observe_property", id, name] });
             let line = format!("{payload}\n");
             self.writer().write_all(line.as_bytes())?;
+            self.writer().flush()?;
+            let _ = self.read_reply();
         }
-        self.writer().flush()?;
         Ok(())
     }
 }

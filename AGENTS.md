@@ -43,6 +43,7 @@
 - Detached mpv uses Windows named pipes `\\.\pipe\mpvsocket-{pid}-{session}`
 - Headless `pause`/`skip` reattach via `player-state.json` `ipcPath`
 - GUI view reads cached `State`; album art, history, and downloads refresh in `poll`, not in `view`. `poll` must return true only on real changes: snapshot fields are equality-gated (progress quantized to 0.25s), history reloads only when `HistoryStore::signature` (mtime + len) changes, and playback schedules `tx.wake_after(250ms)` instead of a commit every frame
+- End-of-track is detected in `poll_progress` via mpv `eof-reached` OR an `idle-active` fallback (was playing, progress within 1s of duration; mpv unloads to idle at EOF so `eof-reached` alone is missed between 250ms polls), exactly-once per track via `play_generation`/`ended_generation`; GUI wakes every 250ms while a current track is loaded, not only while `is_playing`
 - Row thumbnails fetch via `ytmusic::fetch_album_art` in `row_art_job`; Innertube parsing fills square art when present, otherwise `Track::normalize` derives `i.ytimg.com` URLs. The in-memory `row_art` cache is capped at 512 with insertion-order eviction that keeps visible, queue, and current ids — never clear the whole cache (that flashes every thumb to its letter placeholder). Local playlists live in `config.json` and are edited through `store::PlaylistsStore`
 - Sleep timer persists in `sleep.json`; player poll pauses when it expires
 - Plugin filesystem APIs are sandboxed to `plugins/<id>/data`; React plugin views are unsupported
