@@ -42,8 +42,8 @@
 - Shared JSON timestamps must be ISO-8601 (`2026-07-26T03:52:45.931Z`); `ymc config doctor --fix` rewrites leftover Unix-second strings
 - Detached mpv uses Windows named pipes `\\.\pipe\mpvsocket-{pid}-{session}`
 - Headless `pause`/`skip` reattach via `player-state.json` `ipcPath`
-- GUI view reads cached `State`; album art, history, and downloads refresh in `poll`, not in `view`
-- Row thumbnails fetch via `ytmusic::fetch_album_art` in `row_art_job`; Innertube parsing fills square art when present, otherwise `Track::normalize` derives `i.ytimg.com` URLs. Local playlists live in `config.json` and are edited through `store::PlaylistsStore`
+- GUI view reads cached `State`; album art, history, and downloads refresh in `poll`, not in `view`. `poll` must return true only on real changes: snapshot fields are equality-gated (progress quantized to 0.25s), history reloads only when `HistoryStore::signature` (mtime + len) changes, and playback schedules `tx.wake_after(250ms)` instead of a commit every frame
+- Row thumbnails fetch via `ytmusic::fetch_album_art` in `row_art_job`; Innertube parsing fills square art when present, otherwise `Track::normalize` derives `i.ytimg.com` URLs. The in-memory `row_art` cache is capped at 512 with insertion-order eviction that keeps visible, queue, and current ids — never clear the whole cache (that flashes every thumb to its letter placeholder). Local playlists live in `config.json` and are edited through `store::PlaylistsStore`
 - Sleep timer persists in `sleep.json`; player poll pauses when it expires
 - Plugin filesystem APIs are sandboxed to `plugins/<id>/data`; React plugin views are unsupported
 - Chat reads nested `config.json` `llm.apiKey` / `llm.endpoint` from the TypeScript app
