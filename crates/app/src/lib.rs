@@ -1170,14 +1170,34 @@ fn on_key(state: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     if token.is_empty() {
         return false;
     }
-    for (action, _) in ymc_core::keybindings::default_keybindings() {
-        let keys = ymc_core::keybindings::resolve_keybinding(action, Some(&state.keybindings));
-        if keys.iter().any(|k| k == &token) {
-            apply_action(state, action, tx);
-            return true;
-        }
+    if let Some(action) = matching_action(state, &token) {
+        apply_action(state, &action, tx);
+        return true;
     }
     false
+}
+
+/// Prefer a user override when two actions claim the same key. Otherwise keep
+/// the first default match in a stable action order.
+fn matching_action(state: &State, token: &str) -> Option<String> {
+    let mut defaults = ymc_core::keybindings::default_keybindings()
+        .into_keys()
+        .collect::<Vec<_>>();
+    defaults.sort_unstable();
+    let mut fallback = None;
+    for action in defaults {
+        let custom = state.keybindings.contains_key(action);
+        let keys = ymc_core::keybindings::resolve_keybinding(action, Some(&state.keybindings));
+        if keys.iter().any(|key| key == token) {
+            if custom {
+                return Some(action.to_string());
+            }
+            if fallback.is_none() {
+                fallback = Some(action.to_string());
+            }
+        }
+    }
+    fallback
 }
 
 fn key_token(event: &KeyEvent) -> String {
@@ -1190,9 +1210,9 @@ fn key_token(event: &KeyEvent) -> String {
         Key::Up => "up".into(),
         Key::Down => "down".into(),
         Key::Escape => "escape".into(),
-        Key::Media(MediaKey::PlayPause | MediaKey::Play | MediaKey::Pause) => {
-            "media_play_pause".into()
-        }
+        Key::Media(MediaKey::PlayPause) => "media_play_pause".into(),
+        Key::Media(MediaKey::Play) => "media_play".into(),
+        Key::Media(MediaKey::Pause) => "media_pause".into(),
         Key::Media(MediaKey::Next) => "media_next".into(),
         Key::Media(MediaKey::Previous) => "media_previous".into(),
         Key::Media(MediaKey::FastForward) => "media_fast_forward".into(),
@@ -1209,7 +1229,11 @@ fn key_token(event: &KeyEvent) -> String {
     if event.mods.alt {
         parts.push("alt");
     }
-    if event.mods.shift && base != " " {
+    // Letters are lowercased, so Shift has to stay in the token (`shift+q`).
+    // Punctuation already arrives as the typed character (`+`, `?`), and a
+    // Shift prefix would stop those defaults from matching.
+    let shifted_letter = base.len() == 1 && base.chars().all(|c| c.is_ascii_alphanumeric());
+    if event.mods.shift && shifted_letter {
         parts.push("shift");
     }
     if parts.is_empty() {
@@ -1224,6 +1248,8 @@ fn apply_action(state: &mut State, action: &str, tx: &mut Tx) {
         "quit" => tx.close_window(),
         "search" => state.nav = Nav::Search as usize,
         "play_pause" => session::toggle_pause(),
+        "play" => session::resume(),
+        "pause" => session::pause(),
         "next" => session::skip(),
         "previous" => session::back(),
         "volume_up" => {
@@ -1234,23 +1260,26 @@ fn apply_action(state: &mut State, action: &str, tx: &mut Tx) {
             state.volume = (state.volume - 5.0).max(0.0);
             session::set_volume(state.volume);
         }
-        "seek_back" => {
-            session::seek_by(-10.0);
-            state.status = "-10s".into();
-        }
-        "seek_forward" => {
-            session::seek_by(10.0);
-            state.status = "+10s".into();
-        }
-        "toggle_mute" => {
-            if let Some(muted) = session::toggle_mute() {
+        "seek_back" => match session::seek_by(-10.0) {
+            Some(Err(err)) => state.status = err,
+            _ => state.status = "-10s".into(),
+        },
+        "seek_forward" => match session::seek_by(10.0) {
+            Some(Err(err)) => state.status = err,
+            _ => state.status = "+10s".into(),
+        },
+        "toggle_mute" => match session::toggle_mute() {
+            Some(Ok(muted)) => {
                 state.muted = muted;
                 state.status = if muted { "Muted" } else { "Unmuted" }.into();
             }
-        }
+            Some(Err(err)) => state.status = err,
+            None => {}
+        },
         "toggle_queue" => {
+            let shown = queue_shown(state);
             state.queue_user_set = true;
-            state.queue_open = !state.queue_open;
+            state.queue_open = !shown;
         }
         "shuffle" => session::toggle_shuffle(),
         "repeat" => session::cycle_repeat(),
@@ -1272,6 +1301,21 @@ fn apply_action(state: &mut State, action: &str, tx: &mut Tx) {
         }
         _ => {}
     }
+}
+
+fn queue_shown(state: &State) -> bool {
+    let width = LAST_WINDOW_WIDTH.load(std::sync::atomic::Ordering::Relaxed) as f32;
+    if width > 0.0 && width < 900.0 && !state.queue_user_set {
+        false
+    } else {
+        state.queue_open
+    }
+}
+
+static LAST_WINDOW_WIDTH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub(crate) fn remember_window_width(width: f32) {
+    LAST_WINDOW_WIDTH.store(width.max(0.0) as u32, std::sync::atomic::Ordering::Relaxed);
 }
 
 pub fn desktop_spec() -> AppSpec<State> {
@@ -1992,10 +2036,13 @@ mod tests {
         state.queue = (0..40).map(|i| Track::from_id(format!("q{i}"))).collect();
         let mut rt = Runtime::new(state, view::view, (700.0, 480.0), Env::new(true, 2.0));
         rt.frame(0.0);
-        assert!(rt.find("toolbar").is_some());
-        assert!(rt.find("transport").is_some());
-        assert!(rt.find("statusbar").is_some());
-        assert!(rt.find("content-scroll").is_some());
+        let toolbar = rt.find("toolbar").expect("toolbar");
+        let content = rt.find("content-scroll").expect("content-scroll");
+        let transport = rt.find("transport").expect("transport");
+        let status = rt.find("statusbar").expect("statusbar");
+        assert!(toolbar.1 < content.1);
+        assert!(content.1 < transport.1);
+        assert!(transport.1 < status.1);
     }
 
     fn keyed_runtime(state: State) -> Runtime<State> {
@@ -2017,6 +2064,21 @@ mod tests {
         assert_eq!(
             key_token(&KeyEvent::from(Key::Media(MediaKey::PlayPause))),
             "media_play_pause"
+        );
+        assert_eq!(
+            key_token(&KeyEvent::from(Key::Media(MediaKey::Play))),
+            "media_play"
+        );
+        assert_eq!(
+            key_token(&KeyEvent::from(Key::Media(MediaKey::Pause))),
+            "media_pause"
+        );
+        assert_eq!(
+            key_token(&KeyEvent {
+                key: Key::Text("+".into()),
+                mods: Mods::SHIFT,
+            }),
+            "+"
         );
         assert_eq!(
             key_token(&KeyEvent::from(Key::Media(MediaKey::Next))),

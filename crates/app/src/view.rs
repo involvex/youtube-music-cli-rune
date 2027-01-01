@@ -2330,6 +2330,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let [top, right, bottom, left] = cx.safe_area();
     let bottom_pad = bottom.max(cx.keyboard_inset());
     let width = cx.window_width();
+    crate::remember_window_width(width);
     let collapsed = !s.sidebar_open;
     let show_queue = if width < 900.0 && !s.queue_user_set {
         false

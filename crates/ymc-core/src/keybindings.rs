@@ -6,6 +6,8 @@ pub fn default_keybindings() -> HashMap<&'static str, Vec<&'static str>> {
         ("help", vec!["?"]),
         ("search", vec!["/"]),
         ("play_pause", vec![" ", "k", "media_play_pause"]),
+        ("play", vec!["media_play"]),
+        ("pause", vec!["media_pause"]),
         ("next", vec!["n", "right", "media_next"]),
         ("previous", vec!["b", "left", "media_previous"]),
         ("volume_up", vec!["=", "+", "up"]),

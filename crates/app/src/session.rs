@@ -146,6 +146,14 @@ pub fn toggle_pause() {
     let _ = with_player(|p| p.toggle_pause());
 }
 
+pub fn pause() {
+    let _ = with_player(|p| p.pause());
+}
+
+pub fn resume() {
+    let _ = with_player(|p| p.resume());
+}
+
 pub fn skip() {
     let _ = with_player(|p| p.skip());
 }
@@ -158,16 +166,16 @@ pub fn seek_to(position: f64) {
     let _ = with_player(|p| p.seek_to(position));
 }
 
-pub fn seek_by(delta: f64) {
-    let _ = with_player(|p| p.seek(delta));
+pub fn seek_by(delta: f64) -> Option<Result<(), String>> {
+    with_player(|p| p.seek(delta).map_err(|err| err.to_string()))
 }
 
 pub fn set_volume(volume: f32) {
     let _ = with_player(|p| p.set_volume(volume));
 }
 
-pub fn toggle_mute() -> Option<bool> {
-    with_player(|p| p.toggle_mute())
+pub fn toggle_mute() -> Option<Result<bool, String>> {
+    with_player(|p| p.toggle_mute().map_err(|err| err.to_string()))
 }
 
 pub fn toggle_shuffle() {

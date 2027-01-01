@@ -59,6 +59,22 @@ struct Inner {
     config: Config,
 }
 
+/// Drop a second play/pause, next, or previous that arrives within 180ms.
+/// Windows can deliver one hardware media press through both the registered
+/// hotkey loop and the focused window.
+fn accept_transport(kind: u8) -> bool {
+    static LAST: Mutex<Option<(u8, std::time::Instant)>> = Mutex::new(None);
+    let now = std::time::Instant::now();
+    let mut last = LAST.lock().expect("transport debounce");
+    if let Some((prev, at)) = *last {
+        if prev == kind && now.duration_since(at) < Duration::from_millis(180) {
+            return false;
+        }
+    }
+    *last = Some((kind, now));
+    true
+}
+
 /// End-of-track check sampled from mpv properties. mpv unloads the finished
 /// file to idle (`--idle=yes`) almost immediately, so `eof-reached` is true
 /// only in a narrow window a 250ms poll can miss; the idle state persists,
@@ -346,6 +362,9 @@ impl PlayerSession {
     }
 
     pub fn toggle_pause(&self) -> Result<(), PlayerError> {
+        if !accept_transport(1) {
+            return Ok(());
+        }
         let paused = self.inner.lock().expect("player").paused;
         if paused { self.resume() } else { self.pause() }
     }
@@ -370,6 +389,9 @@ impl PlayerSession {
     }
 
     pub fn skip(&self) -> Result<(), PlayerError> {
+        if !accept_transport(2) {
+            return Ok(());
+        }
         let next = {
             let inner = self.inner.lock().expect("player");
             advance_in_playback_order(&PlaybackAdvanceInput {
@@ -392,6 +414,9 @@ impl PlayerSession {
     }
 
     pub fn back(&self) -> Result<(), PlayerError> {
+        if !accept_transport(3) {
+            return Ok(());
+        }
         let prev = {
             let inner = self.inner.lock().expect("player");
             previous_in_playback_order(
@@ -440,15 +465,23 @@ impl PlayerSession {
         Ok(())
     }
 
-    /// Flip mute. Returns the new muted state. Works with or without an attached mpv session.
-    pub fn toggle_mute(&self) -> bool {
-        let mut inner = self.inner.lock().expect("player");
-        inner.muted = !inner.muted;
-        let muted = inner.muted;
-        if let Some(ipc) = inner.ipc.as_mut() {
-            let _ = ipc.set_property("mute", Value::Bool(muted));
+    /// Flip mute. Reattaches to a running mpv session when needed. The stored
+    /// flag changes only after mpv accepts the property, or when no session exists.
+    pub fn toggle_mute(&self) -> Result<bool, PlayerError> {
+        let attached = {
+            let inner = self.inner.lock().expect("player");
+            inner.ipc.is_some()
+        };
+        if !attached {
+            let _ = self.ensure_attached();
         }
-        muted
+        let mut inner = self.inner.lock().expect("player");
+        let next = !inner.muted;
+        if let Some(ipc) = inner.ipc.as_mut() {
+            ipc.set_property("mute", Value::Bool(next))?;
+        }
+        inner.muted = next;
+        Ok(next)
     }
 
     pub fn toggle_shuffle(&self) {
@@ -743,9 +776,9 @@ mod tests {
     fn toggle_mute_flips_snapshot_without_mpv() {
         let session = super::PlayerSession::new(store::Config::default());
         assert!(!session.snapshot().muted);
-        assert!(session.toggle_mute());
+        assert!(session.toggle_mute().unwrap());
         assert!(session.snapshot().muted);
-        assert!(!session.toggle_mute());
+        assert!(!session.toggle_mute().unwrap());
         assert!(!session.snapshot().muted);
     }
 }
