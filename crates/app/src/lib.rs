@@ -4,7 +4,7 @@ mod session;
 mod view;
 
 use player::SessionSnapshot;
-use rune::{AppSpec, Key, KeyEvent, Latest, Pixels, TextEdit, Tx, Waker};
+use rune::{AppSpec, Key, KeyEvent, Latest, MediaKey, Pixels, TextEdit, Tx, Waker};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::Duration;
 use store::{Config, DownloadEntry};
@@ -144,6 +144,7 @@ pub struct State {
     pub current: Option<Track>,
     pub is_playing: bool,
     pub volume: f32,
+    pub muted: bool,
     pub progress: f64,
     pub duration: f64,
     pub shuffle: bool,
@@ -269,6 +270,7 @@ impl Default for State {
             current: None,
             is_playing: false,
             volume: config.volume,
+            muted: false,
             progress: 0.0,
             duration: 0.0,
             shuffle: config.shuffle,
@@ -580,6 +582,7 @@ fn snapshot_changed(state: &State, snap: &SessionSnapshot) -> bool {
         || state.queue_position != snap.queue_position
         || state.is_playing != snap.is_playing
         || state.volume != snap.volume
+        || state.muted != snap.muted
         || state.duration != snap.duration
         || state.shuffle != snap.shuffle
         || state.repeat != snap.repeat
@@ -999,6 +1002,7 @@ fn poll(state: &mut State, now: f64, tx: &mut Tx) -> bool {
             state.queue_position = snap.queue_position;
             state.is_playing = snap.is_playing;
             state.volume = snap.volume;
+            state.muted = snap.muted;
             state.progress = snap.progress;
             state.duration = snap.duration;
             state.shuffle = snap.shuffle;
@@ -1157,6 +1161,11 @@ fn decode_art(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
 }
 
 fn on_key(state: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    // Typing and caret keys stay with the focused field. Hardware media keys still
+    // reach playback, matching Rune's media-key routing.
+    if tx.text_focused() && !matches!(event.key, Key::Media(_)) {
+        return false;
+    }
     let token = key_token(event);
     if token.is_empty() {
         return false;
@@ -1175,15 +1184,38 @@ fn key_token(event: &KeyEvent) -> String {
     let base = match &event.key {
         Key::Text(text) if text == " " => " ".to_string(),
         Key::Text(text) => text.to_ascii_lowercase(),
+        Key::Command(c) => c.to_ascii_lowercase().to_string(),
         Key::Left => "left".into(),
         Key::Right => "right".into(),
+        Key::Up => "up".into(),
+        Key::Down => "down".into(),
         Key::Escape => "escape".into(),
+        Key::Media(MediaKey::PlayPause | MediaKey::Play | MediaKey::Pause) => {
+            "media_play_pause".into()
+        }
+        Key::Media(MediaKey::Next) => "media_next".into(),
+        Key::Media(MediaKey::Previous) => "media_previous".into(),
+        Key::Media(MediaKey::FastForward) => "media_fast_forward".into(),
+        Key::Media(MediaKey::Rewind) => "media_rewind".into(),
         _ => return String::new(),
     };
+    let mut parts: Vec<&str> = Vec::new();
+    // Off macOS, Ctrl is reported as both ctrl and cmd. Fold that pair to ctrl.
+    if event.mods.ctrl || (event.mods.cmd && !cfg!(target_os = "macos")) {
+        parts.push("ctrl");
+    } else if event.mods.cmd {
+        parts.push("cmd");
+    }
+    if event.mods.alt {
+        parts.push("alt");
+    }
     if event.mods.shift && base != " " {
-        format!("shift+{base}")
-    } else {
+        parts.push("shift");
+    }
+    if parts.is_empty() {
         base
+    } else {
+        format!("{}+{base}", parts.join("+"))
     }
 }
 
@@ -1202,6 +1234,24 @@ fn apply_action(state: &mut State, action: &str, tx: &mut Tx) {
             state.volume = (state.volume - 5.0).max(0.0);
             session::set_volume(state.volume);
         }
+        "seek_back" => {
+            session::seek_by(-10.0);
+            state.status = "-10s".into();
+        }
+        "seek_forward" => {
+            session::seek_by(10.0);
+            state.status = "+10s".into();
+        }
+        "toggle_mute" => {
+            if let Some(muted) = session::toggle_mute() {
+                state.muted = muted;
+                state.status = if muted { "Muted" } else { "Unmuted" }.into();
+            }
+        }
+        "toggle_queue" => {
+            state.queue_user_set = true;
+            state.queue_open = !state.queue_open;
+        }
         "shuffle" => session::toggle_shuffle(),
         "repeat" => session::cycle_repeat(),
         "toggle_favorite" => {
@@ -1217,7 +1267,9 @@ fn apply_action(state: &mut State, action: &str, tx: &mut Tx) {
         "lyrics" => state.nav = Nav::Lyrics as usize,
         "ai_chat" => state.nav = Nav::Chat as usize,
         "playlists_view" => state.nav = Nav::Playlists as usize,
-        "help" => state.status = "Space play/pause · n next · b back · / search · l lyrics".into(),
+        "help" => {
+            state.status = "Space/K play · J/L seek · N next · B back · M mute · arrows · Shift+Q queue · / search · Shift+L lyrics".into();
+        }
         _ => {}
     }
 }
@@ -1797,7 +1849,7 @@ pub fn generate_recap(state: &mut State, all: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rune::{Env, Runtime};
+    use rune::{Env, MediaKey, Mods, Runtime};
 
     #[test]
     fn shell_renders_toolbar_sidebar_transport_and_queue() {
@@ -1812,6 +1864,7 @@ mod tests {
         assert!(rt.find("sidebar").is_some());
         assert!(rt.find("content").is_some());
         assert!(rt.find("transport").is_some());
+        assert!(rt.find("statusbar").is_some());
         assert!(rt.find("queue-pane").is_some());
         assert!(
             rt.find("home-recent").is_some()
@@ -1922,7 +1975,139 @@ mod tests {
                 rt.find("btn-play").is_some(),
                 "btn-play missing on nav {nav}"
             );
+            assert!(
+                rt.find("toolbar").is_some(),
+                "toolbar missing on nav {nav}"
+            );
+            assert!(
+                rt.find("statusbar").is_some(),
+                "statusbar missing on nav {nav}"
+            );
         }
+    }
+
+    #[test]
+    fn pinned_chrome_survives_a_short_window() {
+        let mut state = State::default();
+        state.queue = (0..40).map(|i| Track::from_id(format!("q{i}"))).collect();
+        let mut rt = Runtime::new(state, view::view, (700.0, 480.0), Env::new(true, 2.0));
+        rt.frame(0.0);
+        assert!(rt.find("toolbar").is_some());
+        assert!(rt.find("transport").is_some());
+        assert!(rt.find("statusbar").is_some());
+        assert!(rt.find("content-scroll").is_some());
+    }
+
+    fn keyed_runtime(state: State) -> Runtime<State> {
+        let mut rt = Runtime::new(state, view::view, (1100.0, 720.0), Env::new(true, 2.0));
+        rt.on_key = Some(on_key);
+        rt.frame(0.0);
+        rt
+    }
+
+    fn press(rt: &mut Runtime<State>, key: Key) {
+        rt.key(KeyEvent::from(key));
+        rt.frame(1.0 / 60.0);
+    }
+
+    #[test]
+    fn key_token_maps_media_arrows_and_modified_chords() {
+        assert_eq!(key_token(&KeyEvent::from(Key::Up)), "up");
+        assert_eq!(key_token(&KeyEvent::from(Key::Down)), "down");
+        assert_eq!(
+            key_token(&KeyEvent::from(Key::Media(MediaKey::PlayPause))),
+            "media_play_pause"
+        );
+        assert_eq!(
+            key_token(&KeyEvent::from(Key::Media(MediaKey::Next))),
+            "media_next"
+        );
+        assert_eq!(
+            key_token(&KeyEvent::from(Key::Media(MediaKey::Previous))),
+            "media_previous"
+        );
+        assert_eq!(
+            key_token(&KeyEvent::from(Key::Media(MediaKey::FastForward))),
+            "media_fast_forward"
+        );
+        assert_eq!(
+            key_token(&KeyEvent::from(Key::Media(MediaKey::Rewind))),
+            "media_rewind"
+        );
+        assert_eq!(key_token(&KeyEvent::from(Key::Media(MediaKey::Stop))), "");
+        assert_eq!(
+            key_token(&KeyEvent {
+                key: Key::Text("Q".into()),
+                mods: Mods::SHIFT,
+            }),
+            "shift+q"
+        );
+        let ctrl_n = KeyEvent {
+            key: Key::Command('n'),
+            mods: Mods {
+                ctrl: true,
+                cmd: !cfg!(target_os = "macos"),
+                ..Mods::NONE
+            },
+        };
+        assert_eq!(key_token(&ctrl_n), "ctrl+n");
+        let cmd_space = KeyEvent {
+            key: Key::Text(" ".into()),
+            mods: Mods::CMD,
+        };
+        assert_ne!(key_token(&cmd_space), " ");
+    }
+
+    #[test]
+    fn unfocused_hotkeys_change_nav_and_volume() {
+        let mut state = State::default();
+        state.keybindings.clear();
+        state.volume = 40.0;
+        let mut rt = keyed_runtime(state);
+        press(&mut rt, Key::Text("/".into()));
+        assert_eq!(rt.state.nav, Nav::Search as usize);
+        press(&mut rt, Key::Up);
+        assert_eq!(rt.state.volume, 45.0);
+        press(&mut rt, Key::Text("l".into()));
+        assert_eq!(rt.state.status, "+10s");
+        assert_ne!(rt.state.nav, Nav::Lyrics as usize);
+    }
+
+    #[test]
+    fn shift_l_opens_lyrics() {
+        let mut state = State::default();
+        state.keybindings.clear();
+        let mut rt = keyed_runtime(state);
+        rt.key(KeyEvent {
+            key: Key::Text("L".into()),
+            mods: Mods::SHIFT,
+        });
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.nav, Nav::Lyrics as usize);
+    }
+
+    #[test]
+    fn focused_search_keeps_typing_and_media_seek_still_runs() {
+        let mut state = State::default();
+        state.keybindings.clear();
+        state.nav = Nav::Search as usize;
+        let mut rt = keyed_runtime(state);
+        let (x, y) = rt.find("search-input").expect("search-input");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        let nav_before = rt.state.nav;
+        press(&mut rt, Key::Text(" ".into()));
+        press(&mut rt, Key::Text("n".into()));
+        assert_eq!(rt.state.nav, nav_before);
+        assert!(
+            rt.state.query.text.contains(' ') || rt.state.query.text.contains('n'),
+            "focused search should receive typed keys, got {:?}",
+            rt.state.query.text
+        );
+        rt.set_media_keys(true);
+        press(&mut rt, Key::Media(MediaKey::FastForward));
+        assert_eq!(rt.state.status, "+10s");
     }
 
     #[test]
@@ -2083,6 +2268,7 @@ mod tests {
             queue_position: state.queue_position,
             is_playing: state.is_playing,
             volume: state.volume,
+            muted: state.muted,
             progress: state.progress,
             duration: state.duration,
             shuffle: state.shuffle,
@@ -2116,6 +2302,10 @@ mod tests {
         let mut volume = matching_snapshot(&state);
         volume.volume = 40.0;
         assert!(snapshot_changed(&state, &volume));
+
+        let mut muted = matching_snapshot(&state);
+        muted.muted = true;
+        assert!(snapshot_changed(&state, &muted));
 
         let mut queue = matching_snapshot(&state);
         queue.queue = vec![Track::from_id("q1")];

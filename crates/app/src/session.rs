@@ -158,8 +158,16 @@ pub fn seek_to(position: f64) {
     let _ = with_player(|p| p.seek_to(position));
 }
 
+pub fn seek_by(delta: f64) {
+    let _ = with_player(|p| p.seek(delta));
+}
+
 pub fn set_volume(volume: f32) {
     let _ = with_player(|p| p.set_volume(volume));
+}
+
+pub fn toggle_mute() -> Option<bool> {
+    with_player(|p| p.toggle_mute())
 }
 
 pub fn toggle_shuffle() {

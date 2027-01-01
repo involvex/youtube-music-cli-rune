@@ -54,10 +54,11 @@
 - `--web-auth` guards the UI, `/health`, `/audio`, and `/ws` in `require_web_auth` middleware; tokens arrive via `Authorization: Bearer`, `?token=`, the `ymc_web_token` cookie, or the `ymc-token.<base64url>` WebSocket subprotocol. Browser navigations without a token get the inline login page (`401`); never log tokens or request URIs
 - CodeQL `rust/cleartext-logging` treats identifiers containing `account` as sensitive. Keep the credentials JSON key `accountName`, but use Rust names such as `display_name` / `parse_playlists` when those values are printed
 - Home (`Nav::Home`) is a front page: Quick Links chips, 5-row Recently Played and Recent Favorites panels, Trending and New Releases capped at 10, and an AI Playlist generator. New Home row prefixes need arms in `tracks_for_prefix` and `visible_tracks`, or taps play search results and thumbs stay placeholders
+- GUI hotkeys yield to a focused text field (`Tx::text_focused`); hardware media keys still apply and require `App::media_keys()` at launch. Title strip, toolbar, player bar, and the bottom status bar stay outside `content-scroll`. `l` seeks +10s; lyrics is Shift+L
 
 ## Current work
 
-See root `ROADMAP.md`. Front-page CLI parity is the latest GUI item; remaining share work is under Later. GUI + headless CLI share `~/.youtube-music-cli`. Own repo: `involvex/youtube-music-cli-rune`.
+See root `ROADMAP.md`. Desktop hotkeys and the pinned status bar are the latest GUI item; remaining share work is under Later. GUI + headless CLI share `~/.youtube-music-cli`. Own repo: `involvex/youtube-music-cli-rune`.
 
 ## Learned preferences
 
