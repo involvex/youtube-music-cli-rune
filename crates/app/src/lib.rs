@@ -1046,7 +1046,7 @@ fn poll(state: &mut State, now: f64, tx: &mut Tx) -> bool {
         dirty = true;
     }
     request_row_art(state);
-    if state.is_playing {
+    if state.is_playing || state.current.is_some() {
         tx.wake_after(Duration::from_millis(250));
     } else if state.sleep_left.is_some() && state.nav == Nav::Settings as usize {
         tx.wake_after(Duration::from_secs(1));

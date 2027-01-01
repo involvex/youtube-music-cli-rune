@@ -53,7 +53,28 @@ struct Inner {
     ipc_path: Option<String>,
     child: Option<std::process::Child>,
     play_generation: u64,
+    ended_generation: u64,
     config: Config,
+}
+
+/// End-of-track check sampled from mpv properties. mpv unloads the finished
+/// file to idle (`--idle=yes`) almost immediately, so `eof-reached` is true
+/// only in a narrow window a 250ms poll can miss; the idle state persists,
+/// hence the fallback. The progress guard excludes start-of-track buffering
+/// and mid-track stalls; `was_playing` excludes a user pause.
+fn track_ended(
+    eof_reached: bool,
+    idle_active: bool,
+    was_playing: bool,
+    progress: f64,
+    duration: f64,
+) -> bool {
+    eof_reached
+        || (idle_active
+            && was_playing
+            && duration > 0.0
+            && progress > 0.0
+            && progress >= duration - 1.0)
 }
 
 impl PlayerSession {
@@ -78,6 +99,7 @@ impl PlayerSession {
                 ipc_path: persisted.ipc_path,
                 child: None,
                 play_generation: 0,
+                ended_generation: 0,
                 config,
             })),
         }
@@ -483,7 +505,7 @@ impl PlayerSession {
 
     pub fn poll_progress(&self) -> Option<PlayerEvent> {
         let mut inner = self.inner.lock().expect("player");
-        let (progress, duration, paused, ended) = {
+        let (progress, duration, paused, eof_reached, idle_active) = {
             let ipc = inner.ipc.as_mut()?;
             let progress = match ipc.get_property("time-pos") {
                 Ok(Value::Number(n)) => n.as_f64(),
@@ -497,9 +519,11 @@ impl PlayerSession {
                 Ok(Value::Bool(p)) => Some(p),
                 _ => None,
             };
-            let ended = matches!(ipc.get_property("eof-reached"), Ok(Value::Bool(true)));
-            (progress, duration, paused, ended)
+            let eof_reached = matches!(ipc.get_property("eof-reached"), Ok(Value::Bool(true)));
+            let idle_active = matches!(ipc.get_property("idle-active"), Ok(Value::Bool(true)));
+            (progress, duration, paused, eof_reached, idle_active)
         };
+        let was_playing = !inner.paused;
         if let Some(progress) = progress {
             inner.progress = progress;
         }
@@ -509,6 +533,13 @@ impl PlayerSession {
         if let Some(paused) = paused {
             inner.paused = paused;
         }
+        let ended = track_ended(
+            eof_reached,
+            idle_active,
+            was_playing,
+            inner.progress,
+            inner.duration,
+        );
         let event = PlayerEvent::Progress {
             position: inner.progress,
             duration: inner.duration,
@@ -519,14 +550,20 @@ impl PlayerSession {
             let _ = store::sleep_clear();
         }
         if ended {
-            let repeat_one = {
-                let inner = self.inner.lock().expect("player");
-                inner.repeat == RepeatMode::One
+            let (repeat_one, already_ended) = {
+                let mut inner = self.inner.lock().expect("player");
+                let already_ended = inner.ended_generation == inner.play_generation;
+                if !already_ended {
+                    inner.ended_generation = inner.play_generation;
+                }
+                (inner.repeat == RepeatMode::One, already_ended)
             };
-            if repeat_one {
-                let _ = self.play_current(None);
-            } else {
-                let _ = self.skip();
+            if !already_ended {
+                if repeat_one {
+                    let _ = self.play_current(None);
+                } else {
+                    let _ = self.skip();
+                }
             }
             return Some(PlayerEvent::TrackEnded);
         }
@@ -645,5 +682,43 @@ fn file_url(path: &std::path::Path) -> String {
         format!("file://{raw}")
     } else {
         format!("file:///{raw}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::track_ended;
+
+    #[test]
+    fn eof_reached_always_ended() {
+        assert!(track_ended(true, false, true, 200.0, 200.0));
+        assert!(track_ended(true, false, false, 0.0, 0.0));
+    }
+
+    #[test]
+    fn idle_after_playing_near_end_is_ended() {
+        assert!(track_ended(false, true, true, 199.5, 200.0));
+        assert!(track_ended(false, true, true, 200.0, 200.0));
+    }
+
+    #[test]
+    fn idle_while_user_paused_is_not_ended() {
+        assert!(!track_ended(false, true, false, 200.0, 200.0));
+    }
+
+    #[test]
+    fn idle_at_start_buffering_is_not_ended() {
+        assert!(!track_ended(false, true, true, 0.0, 200.0));
+    }
+
+    #[test]
+    fn idle_far_from_end_is_not_ended() {
+        assert!(!track_ended(false, true, true, 42.0, 200.0));
+    }
+
+    #[test]
+    fn no_signals_is_not_ended() {
+        assert!(!track_ended(false, false, true, 200.0, 200.0));
+        assert!(!track_ended(false, true, true, 200.0, 0.0));
     }
 }
