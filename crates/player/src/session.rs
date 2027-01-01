@@ -28,6 +28,7 @@ pub struct SessionSnapshot {
     pub queue_position: usize,
     pub is_playing: bool,
     pub volume: f32,
+    pub muted: bool,
     pub progress: f64,
     pub duration: f64,
     pub shuffle: bool,
@@ -46,6 +47,7 @@ struct Inner {
     shuffle: bool,
     repeat: RepeatMode,
     volume: f32,
+    muted: bool,
     progress: f64,
     duration: f64,
     paused: bool,
@@ -92,6 +94,7 @@ impl PlayerSession {
                 queue: persisted.queue,
                 queue_position: persisted.queue_position,
                 playback_order: None,
+                muted: false,
                 progress: persisted.progress,
                 duration: 0.0,
                 paused: true,
@@ -113,6 +116,7 @@ impl PlayerSession {
             queue_position: inner.queue_position,
             is_playing: !inner.paused && inner.ipc.is_some(),
             volume: inner.volume,
+            muted: inner.muted,
             progress: inner.progress,
             duration: inner.duration,
             shuffle: inner.shuffle,
@@ -213,10 +217,12 @@ impl PlayerSession {
         inner.progress = start.unwrap_or(0.0);
         inner.paused = false;
         let volume = inner.volume;
+        let muted = inner.muted;
         if let Some(ipc) = inner.ipc.as_mut() {
             ipc.loadfile(url, start)?;
             ipc.set_property("pause", Value::Bool(false))?;
             ipc.set_property("volume", Value::from(volume as f64))?;
+            ipc.set_property("mute", Value::Bool(muted))?;
         }
         let current = inner.queue.get(inner.queue_position).cloned();
         let notifications = inner.config.notifications.unwrap_or(false);
@@ -432,6 +438,17 @@ impl PlayerSession {
             ipc.set_property("volume", Value::from(volume as f64))?;
         }
         Ok(())
+    }
+
+    /// Flip mute. Returns the new muted state. Works with or without an attached mpv session.
+    pub fn toggle_mute(&self) -> bool {
+        let mut inner = self.inner.lock().expect("player");
+        inner.muted = !inner.muted;
+        let muted = inner.muted;
+        if let Some(ipc) = inner.ipc.as_mut() {
+            let _ = ipc.set_property("mute", Value::Bool(muted));
+        }
+        muted
     }
 
     pub fn toggle_shuffle(&self) {
@@ -720,5 +737,15 @@ mod tests {
     fn no_signals_is_not_ended() {
         assert!(!track_ended(false, false, true, 200.0, 200.0));
         assert!(!track_ended(false, true, true, 200.0, 0.0));
+    }
+
+    #[test]
+    fn toggle_mute_flips_snapshot_without_mpv() {
+        let session = super::PlayerSession::new(store::Config::default());
+        assert!(!session.snapshot().muted);
+        assert!(session.toggle_mute());
+        assert!(session.snapshot().muted);
+        assert!(!session.toggle_mute());
+        assert!(!session.snapshot().muted);
     }
 }
