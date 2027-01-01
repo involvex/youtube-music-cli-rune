@@ -3,18 +3,21 @@
 mod session;
 mod view;
 
+use player::SessionSnapshot;
 use rune::{AppSpec, Key, KeyEvent, Latest, Pixels, TextEdit, Tx, Waker};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::time::Duration;
 use store::{Config, DownloadEntry};
 use ymc_core::lyrics::Lyrics;
-use ymc_core::smart::{HistoryEntry, SmartRule, apply_smart_rule};
-use ymc_core::stats::{ListeningStats, compute_stats_since};
+use ymc_core::smart::{apply_smart_rule, HistoryEntry, SmartRule};
+use ymc_core::stats::{compute_stats_since, ListeningStats};
 use ymc_core::types::{Album, Artist, Playlist, RadioStation, RepeatMode, SearchHit, Track};
 
 pub use view::view;
 
 pub const TITLE: &str = "YouTube Music";
 pub const LIST_PAGE: usize = 60;
+pub const ROW_ART_CAP: usize = 512;
 pub const RANDOM_QUERIES: &[&str] = &[
     "top hits 2024",
     "popular songs",
@@ -172,6 +175,7 @@ pub struct State {
     pub app_icon: Option<Pixels>,
     pub art_for: Option<String>,
     pub row_art: HashMap<String, Pixels>,
+    pub row_art_order: VecDeque<String>,
     pub row_art_tried: HashSet<String>,
     pub row_art_attempts: HashMap<String, u8>,
     pub local_playlists: Vec<Playlist>,
@@ -192,6 +196,8 @@ pub struct State {
     pub list_limit: usize,
     pub last_nav: usize,
     pub history_stamp: String,
+    pub history_sig: Option<(u64, u64)>,
+    pub last_sleep_poll: f64,
     pub stream_quality: String,
     pub audio_normalization: bool,
     pub gapless_playback: bool,
@@ -298,6 +304,7 @@ impl Default for State {
                 .map(|(w, h, rgba)| Pixels::from_rgba(w, h, rgba)),
             art_for: None,
             row_art: HashMap::new(),
+            row_art_order: VecDeque::new(),
             row_art_tried: HashSet::new(),
             row_art_attempts: HashMap::new(),
             local_playlists: store::PlaylistsStore::open().load().unwrap_or_default(),
@@ -321,6 +328,8 @@ impl Default for State {
                 .first()
                 .map(|e| e.played_at.clone())
                 .unwrap_or_default(),
+            history_sig: store::HistoryStore::open().signature(),
+            last_sleep_poll: 0.0,
             stream_quality: config
                 .stream_quality
                 .clone()
@@ -513,8 +522,74 @@ fn buckets_from_hits(hits: Vec<SearchHit>) -> SearchBuckets {
     buckets
 }
 
+fn remember_row_art(state: &mut State, id: String, pixels: Pixels) {
+    if !state.row_art.contains_key(&id) {
+        state.row_art_order.push_back(id.clone());
+    }
+    state.row_art.insert(id, pixels);
+}
+
+fn row_art_keep(state: &State) -> HashSet<String> {
+    let mut keep = HashSet::new();
+    for track in visible_tracks(state) {
+        keep.insert(track.video_id.clone());
+    }
+    for track in &state.queue {
+        keep.insert(track.video_id.clone());
+    }
+    if let Some(track) = &state.current {
+        keep.insert(track.video_id.clone());
+    }
+    keep
+}
+
+fn trim_row_art(state: &mut State, keep: &HashSet<String>) {
+    while state.row_art.len() > ROW_ART_CAP {
+        let evict_at = state
+            .row_art_order
+            .iter()
+            .position(|id| !keep.contains(id))
+            .or_else(|| {
+                if state.row_art_order.is_empty() {
+                    None
+                } else {
+                    Some(0)
+                }
+            });
+        let Some(idx) = evict_at else {
+            break;
+        };
+        let Some(id) = state.row_art_order.remove(idx) else {
+            break;
+        };
+        if state.row_art.remove(&id).is_none() {
+            continue;
+        }
+        state.row_art_tried.remove(&id);
+        state.row_art_attempts.remove(&id);
+    }
+}
+
+fn progress_quantum(progress: f64) -> i64 {
+    (progress * 4.0).round() as i64
+}
+
+fn snapshot_changed(state: &State, snap: &SessionSnapshot) -> bool {
+    state.current != snap.current
+        || state.queue != snap.queue
+        || state.queue_position != snap.queue_position
+        || state.is_playing != snap.is_playing
+        || state.volume != snap.volume
+        || state.duration != snap.duration
+        || state.shuffle != snap.shuffle
+        || state.repeat != snap.repeat
+        || progress_quantum(snap.progress) != progress_quantum(state.progress)
+}
+
 pub fn refresh_library(state: &mut State) {
-    let history = store::HistoryStore::open().load().unwrap_or_default();
+    let store = store::HistoryStore::open();
+    let history = store.load().unwrap_or_default();
+    state.history_sig = store.signature();
     state.history_stamp = history
         .first()
         .map(|e| e.played_at.clone())
@@ -677,7 +752,7 @@ fn setup(state: &mut State, waker: Waker) {
     start_home(state);
 }
 
-fn poll(state: &mut State, _now: f64, tx: &mut Tx) -> bool {
+fn poll(state: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut dirty = false;
     if state.nav != state.last_nav {
         state.last_nav = state.nav;
@@ -787,7 +862,7 @@ fn poll(state: &mut State, _now: f64, tx: &mut Tx) -> bool {
                 RowArtResult::Ready(w, h, rgba) => {
                     state.row_art_tried.insert(id.clone());
                     state.row_art_attempts.remove(&id);
-                    state.row_art.insert(id, Pixels::from_rgba(w, h, rgba));
+                    remember_row_art(state, id, Pixels::from_rgba(w, h, rgba));
                 }
                 RowArtResult::FetchFailed => {
                     let attempts = state.row_art_attempts.entry(id.clone()).or_insert(0);
@@ -802,11 +877,8 @@ fn poll(state: &mut State, _now: f64, tx: &mut Tx) -> bool {
                 }
             }
         }
-        if state.row_art.len() > 256 {
-            state.row_art.clear();
-            state.row_art_tried.clear();
-            state.row_art_attempts.clear();
-        }
+        let keep = row_art_keep(state);
+        trim_row_art(state, &keep);
         dirty = true;
     }
     if let Some(reply) = state.chat_job.take() {
@@ -910,59 +982,74 @@ fn poll(state: &mut State, _now: f64, tx: &mut Tx) -> bool {
         apply_action(state, &action, tx);
         dirty = true;
     }
-    state.sleep_left = sleep_left_secs();
-    if let Some(snap) = session::poll() {
-        state.current = snap.current;
-        state.queue = snap.queue;
-        state.queue_position = snap.queue_position;
-        state.is_playing = snap.is_playing;
-        state.volume = snap.volume;
-        state.progress = snap.progress;
-        state.duration = snap.duration;
-        state.shuffle = snap.shuffle;
-        state.repeat = snap.repeat;
-        session::sync_tray(state.current.as_ref(), state.is_playing);
-        if let Some(track) = &state.current {
-            if state.lyric_for.as_deref() != Some(track.video_id.as_str()) {
-                state.lyric_for = Some(track.video_id.clone());
-                state.lyrics = Lyrics::default();
-                let title = track.title.clone();
-                let artist = track.artist_names();
-                let duration = track.duration.or(Some(state.duration));
-                state
-                    .lyric_job
-                    .request((title, artist, duration), |(title, artist, duration)| {
-                        ytmusic::fetch_lyrics(&title, &artist, duration).unwrap_or_default()
-                    });
-            }
-            if state.art_for.as_deref() != Some(track.video_id.as_str()) {
-                state.art_for = Some(track.video_id.clone());
-                state.art = None;
-                let video_id = track.video_id.clone();
-                let thumbnail = track.thumbnail.clone();
-                state
-                    .art_job
-                    .request((video_id, thumbnail), |(video_id, thumbnail)| {
-                        let bytes =
-                            ytmusic::fetch_album_art(&video_id, thumbnail.as_deref()).ok()?;
-                        decode_art(&bytes)
-                    });
-            }
+    if now - state.last_sleep_poll >= 1.0 {
+        state.last_sleep_poll = now;
+        let next = sleep_left_secs();
+        if next != state.sleep_left {
+            state.sleep_left = next;
+            dirty = true;
         }
-        dirty = true;
     }
-    let history = store::HistoryStore::open().load().unwrap_or_default();
-    let stamp = history
-        .first()
-        .map(|e| e.played_at.clone())
-        .unwrap_or_default();
-    if stamp != state.history_stamp {
+    if let Some(snap) = session::poll() {
+        if snapshot_changed(state, &snap) {
+            let current_changed = state.current != snap.current;
+            let playing_changed = state.is_playing != snap.is_playing;
+            state.current = snap.current;
+            state.queue = snap.queue;
+            state.queue_position = snap.queue_position;
+            state.is_playing = snap.is_playing;
+            state.volume = snap.volume;
+            state.progress = snap.progress;
+            state.duration = snap.duration;
+            state.shuffle = snap.shuffle;
+            state.repeat = snap.repeat;
+            if current_changed || playing_changed {
+                session::sync_tray(state.current.as_ref(), state.is_playing);
+            }
+            if current_changed {
+                if let Some(track) = &state.current {
+                    if state.lyric_for.as_deref() != Some(track.video_id.as_str()) {
+                        state.lyric_for = Some(track.video_id.clone());
+                        state.lyrics = Lyrics::default();
+                        let title = track.title.clone();
+                        let artist = track.artist_names();
+                        let duration = track.duration.or(Some(state.duration));
+                        state.lyric_job.request(
+                            (title, artist, duration),
+                            |(title, artist, duration)| {
+                                ytmusic::fetch_lyrics(&title, &artist, duration).unwrap_or_default()
+                            },
+                        );
+                    }
+                    if state.art_for.as_deref() != Some(track.video_id.as_str()) {
+                        state.art_for = Some(track.video_id.clone());
+                        state.art = None;
+                        let video_id = track.video_id.clone();
+                        let thumbnail = track.thumbnail.clone();
+                        state
+                            .art_job
+                            .request((video_id, thumbnail), |(video_id, thumbnail)| {
+                                let bytes =
+                                    ytmusic::fetch_album_art(&video_id, thumbnail.as_deref())
+                                        .ok()?;
+                                decode_art(&bytes)
+                            });
+                    }
+                }
+            }
+            dirty = true;
+        }
+    }
+    let history_sig = store::HistoryStore::open().signature();
+    if history_sig != state.history_sig {
         refresh_library(state);
         dirty = true;
     }
     request_row_art(state);
-    if dirty {
-        tx.instant();
+    if state.is_playing {
+        tx.wake_after(Duration::from_millis(250));
+    } else if state.sleep_left.is_some() && state.nav == Nav::Settings as usize {
+        tx.wake_after(Duration::from_secs(1));
     }
     dirty
 }
@@ -1987,5 +2074,108 @@ mod tests {
             assert!(index < 13);
         }
         assert_eq!(pick_random_index(1, 42), Some(0));
+    }
+
+    fn matching_snapshot(state: &State) -> SessionSnapshot {
+        SessionSnapshot {
+            current: state.current.clone(),
+            queue: state.queue.clone(),
+            queue_position: state.queue_position,
+            is_playing: state.is_playing,
+            volume: state.volume,
+            progress: state.progress,
+            duration: state.duration,
+            shuffle: state.shuffle,
+            repeat: state.repeat,
+            ipc_path: None,
+        }
+    }
+
+    #[test]
+    fn snapshot_changed_ignores_identical_and_sub_quantum_progress() {
+        let mut state = State::default();
+        state.progress = 1.0;
+        let snap = matching_snapshot(&state);
+        assert!(!snapshot_changed(&state, &snap));
+
+        let mut almost = matching_snapshot(&state);
+        almost.progress = 1.1;
+        assert!(!snapshot_changed(&state, &almost));
+    }
+
+    #[test]
+    fn snapshot_changed_detects_progress_volume_queue_and_current() {
+        let mut state = State::default();
+        state.progress = 1.0;
+        state.volume = 70.0;
+
+        let mut progress = matching_snapshot(&state);
+        progress.progress = 1.3;
+        assert!(snapshot_changed(&state, &progress));
+
+        let mut volume = matching_snapshot(&state);
+        volume.volume = 40.0;
+        assert!(snapshot_changed(&state, &volume));
+
+        let mut queue = matching_snapshot(&state);
+        queue.queue = vec![Track::from_id("q1")];
+        assert!(snapshot_changed(&state, &queue));
+
+        let mut current = matching_snapshot(&state);
+        current.current = Some(Track::from_id("now"));
+        assert!(snapshot_changed(&state, &current));
+    }
+
+    fn dummy_pixels() -> Pixels {
+        Pixels::from_rgba(1, 1, vec![0, 0, 0, 255])
+    }
+
+    #[test]
+    fn trim_row_art_keeps_visible_and_evicts_oldest() {
+        let mut state = State::default();
+        state.row_art.clear();
+        state.row_art_order.clear();
+        state.row_art_tried.clear();
+        state.row_art_attempts.clear();
+
+        let visible = "keep-me".to_string();
+        state.current = Some(Track::from_id(visible.clone()));
+        remember_row_art(&mut state, visible.clone(), dummy_pixels());
+        state.row_art_tried.insert(visible.clone());
+
+        for i in 0..ROW_ART_CAP {
+            let id = format!("old-{i}");
+            remember_row_art(&mut state, id.clone(), dummy_pixels());
+            state.row_art_tried.insert(id.clone());
+            state.row_art_attempts.insert(id, 2);
+        }
+        assert_eq!(state.row_art.len(), ROW_ART_CAP + 1);
+
+        let keep = row_art_keep(&state);
+        assert!(keep.contains(&visible));
+        trim_row_art(&mut state, &keep);
+
+        assert_eq!(state.row_art.len(), ROW_ART_CAP);
+        assert!(state.row_art.contains_key(&visible));
+        assert!(!state.row_art.contains_key("old-0"));
+        assert!(!state.row_art_tried.contains("old-0"));
+        assert!(!state.row_art_attempts.contains_key("old-0"));
+        assert!(state
+            .row_art
+            .contains_key(&format!("old-{}", ROW_ART_CAP - 1)));
+    }
+
+    #[test]
+    fn trim_row_art_noop_at_or_under_cap() {
+        let mut state = State::default();
+        state.row_art.clear();
+        state.row_art_order.clear();
+        remember_row_art(&mut state, "a".into(), dummy_pixels());
+        remember_row_art(&mut state, "b".into(), dummy_pixels());
+        let keep = HashSet::new();
+        trim_row_art(&mut state, &keep);
+        assert_eq!(state.row_art.len(), 2);
+        assert!(state.row_art.contains_key("a"));
+        assert!(state.row_art.contains_key("b"));
     }
 }
