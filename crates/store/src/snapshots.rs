@@ -1,7 +1,7 @@
+use crate::StoreError;
 use crate::atomic::atomic_write;
 use crate::paths::snapshots_file;
 use crate::player_state::now_iso;
-use crate::StoreError;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use ymc_core::types::Track;
@@ -11,7 +11,10 @@ use ymc_core::types::Track;
 pub struct QueueSnapshot {
     pub name: String,
     pub tracks: Vec<Track>,
-    #[serde(default, deserialize_with = "ymc_core::timestamps::deserialize_timestamp")]
+    #[serde(
+        default,
+        deserialize_with = "ymc_core::timestamps::deserialize_timestamp"
+    )]
     pub saved_at: String,
 }
 

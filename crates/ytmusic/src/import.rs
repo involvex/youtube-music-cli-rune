@@ -1,9 +1,13 @@
-use crate::{default_api, MusicError};
+use crate::{MusicError, default_api};
 use serde_json::Value;
 use ymc_core::parse::parse_playlist_id;
 use ymc_core::types::{Playlist, Track};
 
-pub fn import_playlist(source: &str, url: &str, name: Option<&str>) -> Result<Playlist, MusicError> {
+pub fn import_playlist(
+    source: &str,
+    url: &str,
+    name: Option<&str>,
+) -> Result<Playlist, MusicError> {
     match source {
         "youtube" => import_youtube(url, name),
         "spotify" => import_spotify(url, name),
@@ -14,9 +18,8 @@ pub fn import_playlist(source: &str, url: &str, name: Option<&str>) -> Result<Pl
 }
 
 fn import_youtube(url: &str, name: Option<&str>) -> Result<Playlist, MusicError> {
-    let id = parse_playlist_id(url).ok_or_else(|| {
-        MusicError::Message("Provide a YouTube playlist URL or id".into())
-    })?;
+    let id = parse_playlist_id(url)
+        .ok_or_else(|| MusicError::Message("Provide a YouTube playlist URL or id".into()))?;
     let mut playlist = default_api().playlist(&id)?;
     if let Some(name) = name {
         playlist.name = name.to_string();
@@ -25,9 +28,8 @@ fn import_youtube(url: &str, name: Option<&str>) -> Result<Playlist, MusicError>
 }
 
 fn import_spotify(url: &str, name: Option<&str>) -> Result<Playlist, MusicError> {
-    let id = extract_spotify_id(url).ok_or_else(|| {
-        MusicError::Message("Provide a Spotify playlist URL or id".into())
-    })?;
+    let id = extract_spotify_id(url)
+        .ok_or_else(|| MusicError::Message("Provide a Spotify playlist URL or id".into()))?;
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(15))
         .build()?;
@@ -41,7 +43,11 @@ fn import_spotify(url: &str, name: Option<&str>) -> Result<Playlist, MusicError>
         .unwrap_or(Value::Null);
     let playlist_name = name
         .map(|s| s.to_string())
-        .or_else(|| meta.get("title").and_then(|v| v.as_str()).map(|s| s.to_string()))
+        .or_else(|| {
+            meta.get("title")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+        })
         .unwrap_or_else(|| format!("Spotify {id}"));
     let api = format!("https://api.spotify.com/v1/playlists/{id}/tracks?limit=50");
     let tracks_json: Value = client.get(api).send()?.json().unwrap_or(Value::Null);

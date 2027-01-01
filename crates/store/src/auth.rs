@@ -1,7 +1,7 @@
+use crate::StoreError;
 use crate::atomic::atomic_write;
 use crate::paths::credentials_file;
 use crate::player_state::now_iso;
-use crate::StoreError;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 

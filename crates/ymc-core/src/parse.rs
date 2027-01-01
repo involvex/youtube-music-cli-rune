@@ -114,10 +114,7 @@ invalid line
 
     #[test]
     fn playlist_id_from_url_and_raw() {
-        assert_eq!(
-            parse_playlist_id("PLabc123"),
-            Some("PLabc123".into())
-        );
+        assert_eq!(parse_playlist_id("PLabc123"), Some("PLabc123".into()));
         assert_eq!(
             parse_playlist_id("https://music.youtube.com/playlist?list=PLxyz"),
             Some("PLxyz".into())

@@ -222,7 +222,12 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         let config_bin = root.join("custom").join("mpv.exe");
         let path_bin = root.join("path").join("mpv.exe");
-        let scoop_bin = root.join("scoop").join("apps").join("mpv").join("current").join("mpv.exe");
+        let scoop_bin = root
+            .join("scoop")
+            .join("apps")
+            .join("mpv")
+            .join("current")
+            .join("mpv.exe");
         touch(&config_bin);
         touch(&path_bin);
         touch(&scoop_bin);
@@ -242,12 +247,15 @@ mod tests {
     fn path_wins_over_scoop_layout() {
         let root = std::env::temp_dir().join(format!("ymc-mpv-path-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
-        let path_bin = root.join("path").join(if cfg!(windows) { "mpv.exe" } else { "mpv" });
-        let scoop_bin = root.join("scoop").join("apps").join("mpv").join("current").join(if cfg!(windows) {
-            "mpv.exe"
-        } else {
-            "mpv"
-        });
+        let path_bin = root
+            .join("path")
+            .join(if cfg!(windows) { "mpv.exe" } else { "mpv" });
+        let scoop_bin = root
+            .join("scoop")
+            .join("apps")
+            .join("mpv")
+            .join("current")
+            .join(if cfg!(windows) { "mpv.exe" } else { "mpv" });
         touch(&path_bin);
         touch(&scoop_bin);
         let env = MpvSearchEnv {

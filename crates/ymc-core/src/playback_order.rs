@@ -115,11 +115,7 @@ pub fn remove_index_from_playback_order(
             }
         })
         .collect();
-    if next.len() > 1 {
-        Some(next)
-    } else {
-        None
-    }
+    if next.len() > 1 { Some(next) } else { None }
 }
 
 pub fn has_next_in_playback_order(input: &PlaybackAdvanceInput) -> bool {

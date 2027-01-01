@@ -1,6 +1,6 @@
+use crate::StoreError;
 use crate::atomic::atomic_write;
 use crate::paths::radio_history_file;
-use crate::StoreError;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use ymc_core::types::RadioStation;

@@ -25,21 +25,21 @@ Run `ymc <command> --help` for the terse built-in help of any command.
 
 Shown by `ymc --help`:
 
-| Option                  | Meaning                                                        |
-| ----------------------- | -------------------------------------------------------------- |
-| `-v, --volume <VOLUME>` | Playback volume (place before the subcommand)                  |
-| `-s, --shuffle`         | Shuffle on for `play` (place before the subcommand)            |
-| `-r, --repeat <REPEAT>` | `off`, `all`, or `one` for `play` (place before the subcommand)|
-| `-t, --theme <THEME>`   | Theme name saved to `config.json` by `play` (before subcommand)|
-| `--web`                 | Also start the web companion next to the GUI. Ignored with a headless subcommand unless `--web-only` is used |
-| `--web-only`            | Start only the web companion (headless)                        |
-| `--web-auth <TOKEN>`    | Require this bearer token for web-companion WebSocket clients  |
-| `--host <HOST>`         | Web companion bind host (default `0.0.0.0`)                    |
-| `--port <PORT>`         | Web companion port (default `3000`)                            |
-| `--stdin`               | Read play/download targets from stdin (place before subcommand)|
-| `-c, --continue`        | Resume playback instead of starting `TARGET` (before subcommand)|
-| `-h, --help`            | Print help                                                     |
-| `-V, --version`         | Print version (`ymc 0.3.21`)                                   |
+| Option                  | Meaning                                                                                                                      |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `-v, --volume <VOLUME>` | Playback volume (place before the subcommand)                                                                                |
+| `-s, --shuffle`         | Shuffle on for `play` (place before the subcommand)                                                                          |
+| `-r, --repeat <REPEAT>` | `off`, `all`, or `one` for `play` (place before the subcommand)                                                              |
+| `-t, --theme <THEME>`   | Theme name saved to `config.json` by `play` (before subcommand)                                                              |
+| `--web`                 | Also start the web companion next to the GUI. Ignored with a headless subcommand unless `--web-only` is used                 |
+| `--web-only`            | Start only the web companion (headless)                                                                                      |
+| `--web-auth <TOKEN>`    | Require this token for the web companion (UI, `/health`, `/audio`, `/ws`); browsers sign in via login page or `?token=` link |
+| `--host <HOST>`         | Web companion bind host (default `0.0.0.0`)                                                                                  |
+| `--port <PORT>`         | Web companion port (default `3000`)                                                                                          |
+| `--stdin`               | Read play/download targets from stdin (place before subcommand)                                                              |
+| `-c, --continue`        | Resume playback instead of starting `TARGET` (before subcommand)                                                             |
+| `-h, --help`            | Print help                                                                                                                   |
+| `-V, --version`         | Print version (`ymc 0.3.21`)                                                                                                 |
 
 Examples:
 

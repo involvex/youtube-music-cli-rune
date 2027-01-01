@@ -44,7 +44,11 @@ pub fn build_word_spans(line: &LyricLine, next_line_time: Option<f64>) -> Vec<Wo
         .min(gap_to_next.max(MIN_LINE_DURATION_S))
         .min(MAX_LINE_DURATION_S);
     let tokens = split_keep_spaces(&text);
-    let total_chars: usize = tokens.iter().map(|t| t.chars().count()).sum::<usize>().max(1);
+    let total_chars: usize = tokens
+        .iter()
+        .map(|t| t.chars().count())
+        .sum::<usize>()
+        .max(1);
     let mut consumed = 0usize;
     tokens
         .into_iter()
@@ -62,14 +66,17 @@ pub fn build_word_spans(line: &LyricLine, next_line_time: Option<f64>) -> Vec<Wo
 }
 
 pub fn current_word_index(spans: &[WordSpan], current_time: f64) -> Option<usize> {
-    spans.iter().position(|span| current_time >= span.start && current_time < span.end).or_else(|| {
-        spans
-            .iter()
-            .enumerate()
-            .rev()
-            .find(|(_, span)| current_time >= span.start)
-            .map(|(i, _)| i)
-    })
+    spans
+        .iter()
+        .position(|span| current_time >= span.start && current_time < span.end)
+        .or_else(|| {
+            spans
+                .iter()
+                .enumerate()
+                .rev()
+                .find(|(_, span)| current_time >= span.start)
+                .map(|(i, _)| i)
+        })
 }
 
 fn split_keep_spaces(text: &str) -> Vec<String> {

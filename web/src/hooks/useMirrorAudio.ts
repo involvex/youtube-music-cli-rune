@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { appendTokenParam } from "../auth";
 import type { RadioStation, Track } from "../types";
 
 const MUTE_STORAGE_KEY = "ymc-browser-audio-muted";
@@ -26,10 +27,14 @@ function buildAudioSrc(
   currentStation: RadioStation | null,
 ): string | null {
   if (playbackMode === "stream" && currentStation?.streamUrl) {
-    return `/audio?url=${encodeURIComponent(currentStation.streamUrl)}`;
+    return appendTokenParam(
+      `/audio?url=${encodeURIComponent(currentStation.streamUrl)}`,
+    );
   }
   if (currentTrack?.videoId) {
-    return `/audio?videoId=${encodeURIComponent(currentTrack.videoId)}`;
+    return appendTokenParam(
+      `/audio?id=${encodeURIComponent(currentTrack.videoId)}`,
+    );
   }
   return null;
 }

@@ -1,6 +1,6 @@
+use crate::StoreError;
 use crate::atomic::atomic_write;
 use crate::paths::player_state_file;
-use crate::StoreError;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use ymc_core::types::{PlaybackMode, RadioStation, RepeatMode, Track};
@@ -32,7 +32,10 @@ pub struct PersistedPlayerState {
     pub current_station: Option<RadioStation>,
     #[serde(default)]
     pub ipc_path: Option<String>,
-    #[serde(default, deserialize_with = "ymc_core::timestamps::deserialize_timestamp")]
+    #[serde(
+        default,
+        deserialize_with = "ymc_core::timestamps::deserialize_timestamp"
+    )]
     pub last_updated: String,
 }
 

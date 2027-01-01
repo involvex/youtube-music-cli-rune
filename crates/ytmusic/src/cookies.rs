@@ -16,9 +16,10 @@ pub fn parse_netscape_cookies(content: &str) -> String {
 
 pub fn parse_cookies_file(path: &str) -> Option<String> {
     let content = std::fs::read_to_string(path).ok()?;
-    let looks_netscape = content.lines().take(5).any(|line| {
-        line.contains("# Netscape HTTP Cookie File") || line.contains("#HttpOnly_")
-    });
+    let looks_netscape = content
+        .lines()
+        .take(5)
+        .any(|line| line.contains("# Netscape HTTP Cookie File") || line.contains("#HttpOnly_"));
     if looks_netscape || content.contains('\t') {
         let parsed = parse_netscape_cookies(&content);
         if parsed.is_empty() {

@@ -52,7 +52,7 @@ fn start_media_keys() {
 #[cfg(windows)]
 fn media_key_loop() {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        RegisterHotKey, HOT_KEY_MODIFIERS, MOD_NOREPEAT, VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE,
+        HOT_KEY_MODIFIERS, MOD_NOREPEAT, RegisterHotKey, VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE,
         VK_MEDIA_PREV_TRACK,
     };
     use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY};

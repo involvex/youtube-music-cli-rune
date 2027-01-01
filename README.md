@@ -31,8 +31,9 @@ _The GUI (`ymc.exe` with no arguments) — search, queue, and player in one wind
   liked songs, library playlists, and playlist sync unlock after login.
 - **Web companion** — serve the React web app and a WebSocket remote control
   (`ymc --web` beside the GUI, or `ymc --web-only`). The release zip embeds the UI
-  in `ymc.exe`. Optional `--web-auth` currently protects non-browser clients only:
-  the bundled browser UI cannot send an `Authorization` header.
+  in `ymc.exe`. Optional `--web-auth <token>` protects the UI, `/health`,
+  `/audio`, and the WebSocket; open `http://<host>:<port>/?token=<token>` once
+  (or use the login page) to sign in from a browser.
 - **Shared data with the TypeScript app** — both read and write
   `%USERPROFILE%\.youtube-music-cli` (`config.json`, `player-state.json`, `favorites.json`,
   `history.json`, `credentials.json`, and friends, with ISO-8601 UTC timestamps).

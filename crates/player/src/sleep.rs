@@ -14,7 +14,8 @@ impl SleepTimer {
     }
 
     pub fn arm(&self, minutes: u64) {
-        *self.inner.lock().expect("sleep") = Some(Instant::now() + Duration::from_secs(minutes * 60));
+        *self.inner.lock().expect("sleep") =
+            Some(Instant::now() + Duration::from_secs(minutes * 60));
     }
 
     pub fn clear(&self) {

@@ -15,7 +15,10 @@ pub fn scrobble_track(track: &Track, config_extra: &serde_json::Map<String, Valu
         .unwrap_or(0);
     if let Some(lastfm) = config_extra.get("lastfm") {
         let api_key = lastfm.get("apiKey").and_then(|v| v.as_str()).unwrap_or("");
-        let session = lastfm.get("sessionKey").and_then(|v| v.as_str()).unwrap_or("");
+        let session = lastfm
+            .get("sessionKey")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
         let secret = lastfm.get("secret").and_then(|v| v.as_str()).unwrap_or("");
         if !api_key.is_empty() && !session.is_empty() {
             let _ = lastfm_scrobble(&title, &artist, ts, api_key, session, secret);
