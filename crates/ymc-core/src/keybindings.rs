@@ -5,11 +5,17 @@ pub fn default_keybindings() -> HashMap<&'static str, Vec<&'static str>> {
         ("quit", vec!["q"]),
         ("help", vec!["?"]),
         ("search", vec!["/"]),
-        ("play_pause", vec![" "]),
-        ("next", vec!["n", "right"]),
-        ("previous", vec!["b", "left"]),
-        ("volume_up", vec!["=", "+"]),
-        ("volume_down", vec!["-"]),
+        ("play_pause", vec![" ", "k", "media_play_pause"]),
+        ("play", vec!["media_play"]),
+        ("pause", vec!["media_pause"]),
+        ("next", vec!["n", "right", "media_next"]),
+        ("previous", vec!["b", "left", "media_previous"]),
+        ("volume_up", vec!["=", "+", "up"]),
+        ("volume_down", vec!["-", "down"]),
+        ("seek_back", vec!["j", "media_rewind"]),
+        ("seek_forward", vec!["l", "media_fast_forward"]),
+        ("toggle_mute", vec!["m"]),
+        ("toggle_queue", vec!["shift+q"]),
         ("shuffle", vec!["shift+s"]),
         ("repeat", vec!["r"]),
         ("toggle_favorite", vec!["f"]),
@@ -18,7 +24,8 @@ pub fn default_keybindings() -> HashMap<&'static str, Vec<&'static str>> {
         ("history", vec!["shift+h"]),
         ("settings", vec![","]),
         ("stats", vec!["o"]),
-        ("lyrics", vec!["l"]),
+        // `l` seeks forward, so lyrics moved to Shift+L.
+        ("lyrics", vec!["shift+l"]),
         ("ai_chat", vec!["a"]),
     ])
 }
@@ -60,8 +67,47 @@ mod tests {
         );
         assert_eq!(
             resolve_keybinding("previous", Some(&custom)),
-            vec!["b".to_string(), "left".to_string()]
+            vec![
+                "b".to_string(),
+                "left".to_string(),
+                "media_previous".to_string()
+            ]
         );
+    }
+
+    #[test]
+    fn media_defaults_include_seek_mute_and_queue() {
+        let defaults = default_keybindings();
+        assert_eq!(
+            defaults.get("play_pause").map(Vec::as_slice),
+            Some([" ", "k", "media_play_pause"].as_slice())
+        );
+        assert_eq!(
+            defaults.get("seek_back").map(Vec::as_slice),
+            Some(["j", "media_rewind"].as_slice())
+        );
+        assert_eq!(
+            defaults.get("seek_forward").map(Vec::as_slice),
+            Some(["l", "media_fast_forward"].as_slice())
+        );
+        assert_eq!(
+            defaults.get("toggle_mute").map(Vec::as_slice),
+            Some(["m"].as_slice())
+        );
+        assert_eq!(
+            defaults.get("toggle_queue").map(Vec::as_slice),
+            Some(["shift+q"].as_slice())
+        );
+        assert_eq!(
+            defaults.get("lyrics").map(Vec::as_slice),
+            Some(["shift+l"].as_slice())
+        );
+        assert!(defaults
+            .get("volume_up")
+            .is_some_and(|keys| keys.contains(&"up")));
+        assert!(defaults
+            .get("volume_down")
+            .is_some_and(|keys| keys.contains(&"down")));
     }
 
     #[test]

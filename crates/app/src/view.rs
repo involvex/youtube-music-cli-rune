@@ -23,6 +23,7 @@ const TOOLBAR_H: f32 = 44.0;
 const SIDEBAR_W: f32 = 200.0;
 const SIDEBAR_COLLAPSED_W: f32 = 64.0;
 const TRANSPORT_H: f32 = 112.0;
+const STATUSBAR_H: f32 = 24.0;
 const RADIUS: f32 = 6.0;
 const SPRING: Spring = Spring::new(0.28, 0.0);
 
@@ -2160,6 +2161,44 @@ fn downloads_view(s: &State, k: &Kit) -> El {
     list
 }
 
+fn status_bar(s: &State, k: &Kit) -> El {
+    let volume = if s.muted {
+        "Muted".to_string()
+    } else {
+        format!("Vol {}%", s.volume.round() as i32)
+    };
+    let mut bar = row()
+        .key("statusbar")
+        .w_full()
+        .h(STATUSBAR_H)
+        .px(12.0)
+        .gap(10.0)
+        .center_y()
+        .fill(k.c.bg_deep)
+        .child(
+            text(&s.status)
+                .font(FONT_UI)
+                .color(k.c.text_muted)
+                .truncate()
+                .grow(1.0),
+        );
+    if !s.queue.is_empty() {
+        bar = bar.child(
+            text(format!("Queue {}", s.queue.len()))
+                .font(FONT_UI)
+                .color(k.c.text_muted),
+        );
+    }
+    if let Some(left) = s.sleep_left {
+        bar = bar.child(
+            text(format!("Sleep {}:{:02}", left / 60, left % 60))
+                .font(FONT_UI)
+                .color(k.c.text_muted),
+        );
+    }
+    bar.child(text(volume).font(FONT_UI).color(k.c.text_muted))
+}
+
 fn player_bar(s: &State, k: &Kit, narrow: bool) -> El {
     let title = s
         .current
@@ -2291,6 +2330,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let [top, right, bottom, left] = cx.safe_area();
     let bottom_pad = bottom.max(cx.keyboard_inset());
     let width = cx.window_width();
+    crate::remember_window_width(width);
     let collapsed = !s.sidebar_open;
     let show_queue = if width < 900.0 && !s.queue_user_set {
         false
@@ -2594,4 +2634,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(body)
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
         .child(player_bar(s, k, narrow))
+        .child(el().w_full().h(1.0).fill(k.c.border_muted))
+        .child(status_bar(s, k))
 }

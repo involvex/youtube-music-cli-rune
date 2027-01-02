@@ -18,7 +18,9 @@ fn main() {
             let _ = web_server::serve_blocking_auth(&host, port, token);
         });
     }
-    rune::run(youtube_music_cli_rune::desktop_spec());
+    rune::App::new(youtube_music_cli_rune::desktop_spec())
+        .media_keys()
+        .run();
 }
 
 fn flag_value(args: &[String], name: &str) -> Option<String> {

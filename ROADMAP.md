@@ -10,9 +10,11 @@ GUI parity and polish for the Rust + Rune port. Playback, shared timestamps, Hom
 
 - [ ] Share the Windows zip and Scoop/WinGet manifests once packaging SHA256 values are re-pinned after each published release. Draft: `SHARE.md`.
 - [ ] Finish the Boa plugin runtime (persistent contexts, hook payloads, interrupt limits, native views).
+- [ ] Web companion hotkeys matching the desktop map (Space/K, J/L seek, media keys).
 
 ## Done
 
+- [x] Desktop media hotkeys (Space/K, J/L seek, mute, queue, hardware media keys) with a typing-focus guard, plus a pinned bottom status bar above which the player, navbar, and queue stay fixed.
 - [x] `--web-auth` works with the bundled browser UI (token via query, WebSocket subprotocol, or session cookie with login page) and guards `/health`, `/audio`, `/ws`, and the static UI.
 - [x] New front page with CLI parity: Quick Links menu (15 entries), Recently Played / Recent Favorites overview panels (5 each), capped Trending + New Releases sections, AI Playlist generator, Play Random Song/Favorite.
 - [x] Web companion UI embedded in the release `ymc.exe`, Albums/Artists search chips, headless flag/sync/recap fixes, and Settings EQ/quality wiring.
